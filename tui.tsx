@@ -1,4 +1,4 @@
-import { Plugin, usePlugin } from "@opencode/plugin/tui"
+import { Plugin } from "@opencode/plugin/tui"
 import { createSignal, onCleanup, Show } from "solid-js"
 import { BetterPromptRpc } from "./rpc.ts"
 import {
@@ -12,12 +12,12 @@ import {
 	type RunState,
 } from "./run-state.ts"
 
-const ANSWERS = [
-	"working out what a pro would do",
-	"finding the rawest material",
-	"picking the methods and tools",
-	"deciding what would prove it right",
-]
+const RAINBOW = ["#ff4d4d", "#ff9f1a", "#ffe74c", "#3ddc84", "#2ec4ff", "#4f7cff", "#b06cff"]
+const BLOCKS = 3
+
+// Six-to-seven-color band: each frame shifts every block one palette step to the right.
+const rainbowBlocks = (frame: number): string[] =>
+	Array.from({ length: BLOCKS }, (_, index) => RAINBOW[(index - frame + RAINBOW.length * 100) % RAINBOW.length]!)
 
 export default Plugin.define({
 	id: "better-prompt.tui",
@@ -73,21 +73,21 @@ export default Plugin.define({
 		)
 
 		const review = (text: string) =>
-			new Promise<boolean>((resolve) => {
+			new Promise<string | null>((resolve) => {
 				let settled = false
-				const settle = (send: boolean) => {
+				const settle = (value: string | null) => {
 					if (settled) return
 					settled = true
-					resolve(send)
+					resolve(value)
 				}
-				const finish = (send: boolean) => {
+				const finish = (value: string | null) => {
 					if (settled) return
-					settle(send)
+					settle(value)
 					context.ui.dialog.clear()
 				}
 				context.ui.dialog.show(
 					() => <Review text={text} finish={finish} />,
-					() => settle(false),
+					() => settle(null),
 				)
 				// show() resets presentation options, so this has to run after it.
 				context.ui.dialog.set({ size: "large", centered: true })
@@ -111,15 +111,20 @@ export default Plugin.define({
 				const result = await client
 					.rpc(BetterPromptRpc)
 					.run({ sessionID, prompt: prompt.trim() }, { signal: controller.signal })
+				// The helper stopped; freeze the footer while the review dialog is open.
+				setState((draft) => {
+					draft.active = false
+				})
 				if (!result.ok) {
 					if (result.reason !== "cancelled") toast("error", `better-prompt failed: ${result.message}`)
 					return
 				}
-				if (!(await review(result.improved))) {
+				const edited = await review(result.improved)
+				if (edited === null) {
 					toast("info", "Improved prompt discarded.")
 					return
 				}
-				await client.session.prompt({ sessionID, text: result.improved })
+				await client.session.prompt({ sessionID, text: edited })
 				toast("success", "Improved prompt sent.")
 			} catch (error) {
 				if (controller.signal.aborted) return
@@ -180,20 +185,15 @@ export default Plugin.define({
 
 function Status(props: { state: RunState }) {
 	const [now, setNow] = createSignal(Date.now())
-	const timer = setInterval(() => setNow(Date.now()), 1000)
-	onCleanup(() => clearInterval(timer))
-
-	const header = () => {
-		const progress = props.state
-		const stage = progress.writingPrompt ? 6 : progress.answered
-		const meter = Array.from({ length: 6 }, (_, index) => (index < stage ? "▰" : "▱")).join("")
-		const phase = progress.writingPrompt
-			? "writing the prompt"
-			: progress.answered > 0
-				? `${ANSWERS[progress.answered - 1]} (${progress.answered} of 4)`
-				: "reading your code and files"
-		return `better-prompt ${meter} ${phase}`
-	}
+	const [frame, setFrame] = createSignal(0)
+	const clockTimer = setInterval(() => setNow(Date.now()), 1000)
+	const rainbowTimer = setInterval(() => {
+		if (props.state.active) setFrame((value) => value + 1)
+	}, 120)
+	onCleanup(() => {
+		clearInterval(clockTimer)
+		clearInterval(rainbowTimer)
+	})
 
 	const clock = () => {
 		const seconds = Math.max(0, Math.floor((now() - props.state.started) / 1000))
@@ -202,43 +202,69 @@ function Status(props: { state: RunState }) {
 
 	const tools = () => {
 		const progress = props.state
-		const suffix = progress.lastLabel
-			? ` · ${progress.lastState === "failed" ? "✗" : progress.lastState === "ok" ? "✓" : "•"} ${progress.lastLabel.slice(0, 32)}`
-			: ""
-		return `${progress.toolCount} tool${progress.toolCount === 1 ? "" : "s"}${progress.failedCount ? ` · ${progress.failedCount} failed` : ""}${suffix}`
+		return `${progress.toolCount} tool${progress.toolCount === 1 ? "" : "s"}${progress.failedCount ? ` · ${progress.failedCount} failed` : ""}`
 	}
 
 	return (
 		<text>
-			{header()} · {clock()} · {tools()}
+			better-prompt{" "}
+			{rainbowBlocks(frame()).map((color) => (
+				// @ts-expect-error SpanProps omits fg, but SpanRenderable forwards TextNodeOptions at runtime.
+				<span fg={color}>▱</span>
+			))}
+			{" · "}
+			{clock()}
+			{" · "}
+			{tools()}
 		</text>
 	)
 }
 
-function Review(props: { text: string; finish: (send: boolean) => void }) {
-	const context = usePlugin()
+function Review(props: { text: string; finish: (value: string | null) => void }) {
+	const [error, setError] = createSignal("")
+	let editor: { readonly plainText: string } | undefined
 	let done = false
-	const finish = (send: boolean) => {
+	const finish = (next: string | null) => {
 		if (done) return
+		if (next !== null && !next.trim()) {
+			setError("Prompt is empty; add text or press Esc to discard.")
+			return
+		}
 		done = true
-		props.finish(send)
+		props.finish(next)
 	}
 
-	// Let the dialog host own Esc: it clears a text selection before it closes the dialog.
-	context.keymap.layer(() => ({
-		mode: "modal",
-		commands: [
-			{ id: "better-prompt.review.send", title: "Send the improved prompt", bind: "return", run: () => finish(true) },
-		],
-	}))
-
 	return (
-		<box flexDirection="column" width="100%" height="100%">
-			<text>Improved prompt. Press Enter to send it to this session.</text>
-			<scrollbox flexGrow={1} minHeight={0} focused>
-				<text>{props.text}</text>
-			</scrollbox>
-			<text>Enter send · Esc discard · ↑↓ scroll · select text to copy</text>
+		<box width="100%" height="100%" alignItems="center" justifyContent="center">
+			<box
+				width="80%"
+				maxWidth={110}
+				height="70%"
+				maxHeight={28}
+				padding={1}
+				border
+				borderStyle="rounded"
+				title="Improved prompt"
+				titleAlignment="center"
+				flexDirection="column"
+				gap={1}
+			>
+				<textarea
+					ref={(node) => {
+						editor = node
+					}}
+					flexGrow={1}
+					minHeight={0}
+					focused
+					initialValue={props.text}
+					onContentChange={() => {
+						if (error()) setError("")
+					}}
+					onSubmit={() => finish(editor?.plainText ?? props.text)}
+					keyBindings={[{ name: "return", ctrl: true, action: "submit" }]}
+				/>
+				<text>{error() || "Ctrl+Enter send · Esc discard · ↑↓ scroll"}</text>
+			</box>
 		</box>
 	)
 }

@@ -4,9 +4,11 @@ import { beginText, beginTool, callTool, emptyRun, finishTool, pushDelta, resetR
 
 test("starts a run clean and scoped to the session", () => {
 	const state = emptyRun()
+	assert.equal(state.active, false)
 	resetRun(state, "ses_1", 100)
 	assert.equal(state.sessionID, "ses_1")
 	assert.equal(state.started, 100)
+	assert.equal(state.active, true)
 	assert.equal(state.helper, "")
 	assert.equal(state.toolCount, 0)
 })

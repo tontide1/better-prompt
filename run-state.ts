@@ -23,6 +23,8 @@ export interface RunState {
 	lastState: ToolState | ""
 	tools: HelperTool[]
 	started: number
+	/** True while the RPC run is in flight; the footer animation stops once the helper replies. */
+	active: boolean
 }
 
 const TAIL_MAX_CHARS = 512
@@ -39,12 +41,14 @@ export const emptyRun = (): RunState => ({
 	lastState: "",
 	tools: [],
 	started: 0,
+	active: false,
 })
 
 export function resetRun(state: RunState, sessionID: string, started: number): void {
 	Object.assign(state, emptyRun())
 	state.sessionID = sessionID
 	state.started = started
+	state.active = true
 }
 
 // A new assistant text part continues the answer; a separator keeps markers from gluing onto the previous part.

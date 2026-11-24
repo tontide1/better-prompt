@@ -22,8 +22,10 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; r
 - It gets `read`, `glob`, `grep` and `list` and nothing else: the session starts from default-deny, so edits, shell,
   subagents, questions, web fetch/search, Code Mode, MCP, skills, browser, todo and external directories are all
   blocked, and `.env` files stay unreadable. It can research the project but never change it or reach secrets.
-- `prompt.footer.status` shows its phase, elapsed time, tool count and last tool while it works.
-- When it finishes, the improved prompt opens in a dialog. Enter sends it to the current session, Esc discards it.
+- `prompt.footer.status` shows `better-prompt` with a moving rainbow meter, elapsed time and tool count while it
+  works; a failed count is appended only when something failed.
+- When it finishes, the improved prompt opens in a centered, editable dialog. `Ctrl+Enter` sends the edited text to the
+  current session; `Esc` discards it.
 - `/better-prompt` with no arguments deepens the task in progress: the last part of the conversation is passed as
   material.
 - `/better-prompt-cancel` stops the helper. It also stops on session interrupt if the RPC is aborted.

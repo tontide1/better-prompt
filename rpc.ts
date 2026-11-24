@@ -1,50 +1,41 @@
 import { Rpc } from "@opencode/plugin/rpc"
-import type { JsonSchema } from "effect"
+import { Schema } from "effect"
 
-type Schema = JsonSchema.JsonSchema
+// Standard Schema wrappers keep the definition portable for the client while retaining the decoded types.
+const portable = Schema.toStandardSchemaV1
 
-const object = (properties: Record<string, Schema>, required: readonly string[]): Schema & { type: "object" } => ({
-	type: "object",
-	properties,
-	required,
-	additionalProperties: false,
-})
+const RunInput = portable(Schema.Struct({ sessionID: Schema.String, prompt: Schema.String }))
+
+const RunOutput = portable(
+	Schema.Union([
+		Schema.Struct({
+			ok: Schema.Literal(true),
+			improved: Schema.String,
+			helperSessionID: Schema.String,
+		}),
+		Schema.Struct({
+			ok: Schema.Literal(false),
+			reason: Schema.Literals(["cancelled", "busy", "failed"]),
+			message: Schema.String,
+		}),
+	]),
+)
+
+const CancelInput = portable(Schema.Struct({ sessionID: Schema.String }))
+const CancelOutput = portable(Schema.Struct({ cancelled: Schema.Boolean }))
+const StartedEventSchema = portable(Schema.Struct({ sessionID: Schema.String, helperSessionID: Schema.String }))
 
 export const BetterPromptRpc = Rpc.define({
 	id: "better-prompt",
 	methods: {
-		run: {
-			input: object({ sessionID: { type: "string" }, prompt: { type: "string" } }, ["sessionID", "prompt"]),
-			output: object(
-				{
-					ok: { type: "boolean" },
-					improved: { type: "string" },
-					helperSessionID: { type: "string" },
-					reason: { type: "string", enum: ["cancelled", "busy", "failed"] },
-					message: { type: "string" },
-				},
-				["ok"],
-			),
-		},
-		cancel: {
-			input: object({ sessionID: { type: "string" } }, ["sessionID"]),
-			output: object({ cancelled: { type: "boolean" } }, ["cancelled"]),
-		},
+		run: { input: RunInput, output: RunOutput },
+		cancel: { input: CancelInput, output: CancelOutput },
 	},
 	events: {
-		started: {
-			schema: object({ sessionID: { type: "string" }, helperSessionID: { type: "string" } }, [
-				"sessionID",
-				"helperSessionID",
-			]),
-		},
+		started: { schema: StartedEventSchema },
 	},
 })
 
-export interface RunResult {
-	readonly ok: boolean
-	readonly improved?: string
-	readonly helperSessionID?: string
-	readonly reason?: "cancelled" | "busy" | "failed"
-	readonly message?: string
-}
+export type RunResult = (typeof RunOutput)["Type"]
+export type CancelResult = (typeof CancelOutput)["Type"]
+export type StartedEvent = (typeof StartedEventSchema)["Type"]

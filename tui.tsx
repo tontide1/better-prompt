@@ -1,7 +1,16 @@
 import { Plugin, usePlugin } from "@opencode/plugin/tui"
 import { createSignal, onCleanup, Show } from "solid-js"
-import { replyProgress, toolLabel } from "./better-prompt.ts"
-import { BetterPromptRpc, type RunResult } from "./rpc.ts"
+import { BetterPromptRpc } from "./rpc.ts"
+import {
+	beginText,
+	beginTool,
+	callTool,
+	emptyRun,
+	finishTool,
+	pushDelta,
+	resetRun,
+	type RunState,
+} from "./run-state.ts"
 
 const ANSWERS = [
 	"working out what a pro would do",
@@ -10,78 +19,58 @@ const ANSWERS = [
 	"deciding what would prove it right",
 ]
 
-type ToolState = "running" | "ok" | "failed"
-
-interface HelperTool {
-	id: string
-	name: string
-	label: string
-	state: ToolState
-}
-
-interface RunState {
-	sessionID: string
-	helper: string
-	text: string
-	started: number
-	tools: HelperTool[]
-}
-
-const emptyRun = (): RunState => ({ sessionID: "", helper: "", text: "", started: 0, tools: [] })
-
 export default Plugin.define({
 	id: "better-prompt.tui",
 	setup(context) {
 		const [state, setState] = context.storage.memory<RunState>("better-prompt.run", { initial: emptyRun() })
 		const projectDir = () => context.location?.directory ?? context.data.location.default().directory
-		let busy = false
+		const controller = new AbortController()
+
+		// A hot reload shares the memory store but loses the in-flight continuation, so a leftover run is stale.
+		if (state.started > 0) setState((draft) => Object.assign(draft, emptyRun()))
 
 		const toast = (variant: "info" | "success" | "warning" | "error", message: string) =>
 			context.ui.toast.show({ title: "better-prompt", message, variant })
 
+		const busy = () => state.started > 0
 		const track = (sessionID: string) => state.helper !== "" && state.helper === sessionID
 
 		const offs = [
 			context.data.on("session.text.started", (event) => {
 				if (!track(event.data.sessionID)) return
-				setState((draft) => {
-					draft.text = ""
-				})
+				setState((draft) => beginText(draft))
 			}),
 			context.data.on("session.text.delta", (event) => {
 				if (!track(event.data.sessionID)) return
-				setState((draft) => {
-					draft.text += event.data.delta
-				})
+				setState((draft) => pushDelta(draft, event.data.delta))
 			}),
 			context.data.on("session.tool.input.started", (event) => {
 				if (!track(event.data.sessionID)) return
-				setState((draft) => {
-					draft.tools.push({ id: event.data.id, name: event.data.name, label: event.data.name, state: "running" })
-				})
+				setState((draft) => beginTool(draft, { id: event.data.id, name: event.data.name }))
 			}),
 			context.data.on("session.tool.called", (event) => {
 				if (!track(event.data.sessionID)) return
-				setState((draft) => {
-					const tool = draft.tools.find((candidate) => candidate.id === event.data.id)
-					if (tool) tool.label = toolLabel(tool.name, event.data.input, projectDir())
-				})
+				setState((draft) => callTool(draft, { id: event.data.id, input: event.data.input }, projectDir()))
 			}),
 			context.data.on("session.tool.success", (event) => {
 				if (!track(event.data.sessionID)) return
-				setState((draft) => {
-					const tool = draft.tools.find((candidate) => candidate.id === event.data.id)
-					if (tool) tool.state = "ok"
-				})
+				setState((draft) => finishTool(draft, event.data.id, "ok"))
 			}),
 			context.data.on("session.tool.failed", (event) => {
 				if (!track(event.data.sessionID)) return
-				setState((draft) => {
-					const tool = draft.tools.find((candidate) => candidate.id === event.data.id)
-					if (tool) tool.state = "failed"
-				})
+				setState((draft) => finishTool(draft, event.data.id, "failed"))
 			}),
 		]
+
+		// Subscribed once for the plugin lifetime: subscribing at `run()` time races the event the server emits first.
+		offs.push(
+			context.client.rpc(BetterPromptRpc).events.on("started", (event) => {
+				if (event.data.sessionID !== state.sessionID) return
+				setState((draft) => {
+					draft.helper = event.data.helperSessionID
+				})
+			}),
+		)
 
 		const review = (text: string) =>
 			new Promise<boolean>((resolve) => {
@@ -96,15 +85,16 @@ export default Plugin.define({
 					settle(send)
 					context.ui.dialog.clear()
 				}
-				context.ui.dialog.set({ size: "large", centered: true })
 				context.ui.dialog.show(
 					() => <Review text={text} finish={finish} />,
 					() => settle(false),
 				)
+				// show() resets presentation options, so this has to run after it.
+				context.ui.dialog.set({ size: "large", centered: true })
 			})
 
 		const start = async (prompt: string) => {
-			if (busy) {
+			if (busy()) {
 				toast("warning", "/better-prompt is already running; /better-prompt-cancel stops it.")
 				return
 			}
@@ -114,28 +104,17 @@ export default Plugin.define({
 				return
 			}
 			const sessionID = route.sessionID
-			busy = true
-			setState((draft) => {
-				Object.assign(draft, emptyRun())
-				draft.sessionID = sessionID
-				draft.started = Date.now()
-			})
+			setState((draft) => resetRun(draft, sessionID, Date.now()))
 
 			const client = context.client
-			const off = client.rpc(BetterPromptRpc).events.on("started", (event) => {
-				const data = event.data as { sessionID: string; helperSessionID: string }
-				if (data.sessionID !== sessionID) return
-				setState((draft) => {
-					draft.helper = data.helperSessionID
-				})
-			})
 			try {
-				const result = (await client.rpc(BetterPromptRpc).run({ sessionID, prompt: prompt.trim() })) as RunResult
+				const result = await client
+					.rpc(BetterPromptRpc)
+					.run({ sessionID, prompt: prompt.trim() }, { signal: controller.signal })
 				if (!result.ok) {
-					if (result.reason !== "cancelled") toast("error", `better-prompt failed: ${result.message ?? "unknown error"}`)
+					if (result.reason !== "cancelled") toast("error", `better-prompt failed: ${result.message}`)
 					return
 				}
-				if (!result.improved) return
 				if (!(await review(result.improved))) {
 					toast("info", "Improved prompt discarded.")
 					return
@@ -143,23 +122,22 @@ export default Plugin.define({
 				await client.session.prompt({ sessionID, text: result.improved })
 				toast("success", "Improved prompt sent.")
 			} catch (error) {
+				if (controller.signal.aborted) return
 				toast("error", `better-prompt failed: ${error instanceof Error ? error.message : String(error)}`)
 			} finally {
-				off()
-				busy = false
-				setState((draft) => {
-					Object.assign(draft, emptyRun())
-				})
+				setState((draft) => Object.assign(draft, emptyRun()))
 			}
 		}
 
 		const cancel = async () => {
 			const route = context.ui.router.current()
 			if (route.type !== "session") return
-			const result = (await context.client.rpc(BetterPromptRpc).cancel({ sessionID: route.sessionID })) as {
-				cancelled: boolean
+			try {
+				const result = await context.client.rpc(BetterPromptRpc).cancel({ sessionID: route.sessionID })
+				toast("info", result.cancelled ? "/better-prompt cancelled." : "No /better-prompt is running.")
+			} catch (error) {
+				toast("error", `better-prompt cancel failed: ${error instanceof Error ? error.message : String(error)}`)
 			}
-			toast("info", result.cancelled ? "/better-prompt cancelled." : "No /better-prompt is running.")
 		}
 
 		context.keymap.layer(() => ({
@@ -180,19 +158,21 @@ export default Plugin.define({
 					run: () => cancel(),
 				},
 			],
-			bindings: ["better-prompt.run", "better-prompt.cancel"],
 		}))
 
-		context.ui.slot({
-			append: "prompt.footer.status",
-			render: (input) => (
-				<Show when={Boolean(input.sessionID) && input.sessionID === state.sessionID && state.started > 0}>
-					<Status state={state} />
-				</Show>
-			),
-		})
+		offs.push(
+			context.ui.slot({
+				append: "prompt.footer.status",
+				render: (input) => (
+					<Show when={Boolean(input.sessionID) && input.sessionID === state.sessionID && state.started > 0}>
+						<Status state={state} />
+					</Show>
+				),
+			}),
+		)
 
 		return () => {
+			controller.abort()
 			for (const off of offs) off()
 		}
 	},
@@ -203,8 +183,8 @@ function Status(props: { state: RunState }) {
 	const timer = setInterval(() => setNow(Date.now()), 1000)
 	onCleanup(() => clearInterval(timer))
 
-	const line = () => {
-		const progress = replyProgress(props.state.text)
+	const header = () => {
+		const progress = props.state
 		const stage = progress.writingPrompt ? 6 : progress.answered
 		const meter = Array.from({ length: 6 }, (_, index) => (index < stage ? "▰" : "▱")).join("")
 		const phase = progress.writingPrompt
@@ -212,18 +192,27 @@ function Status(props: { state: RunState }) {
 			: progress.answered > 0
 				? `${ANSWERS[progress.answered - 1]} (${progress.answered} of 4)`
 				: "reading your code and files"
-		const seconds = Math.max(0, Math.floor((now() - props.state.started) / 1000))
-		const clock = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
-		const tools = props.state.tools
-		const failed = tools.filter((tool) => tool.state === "failed").length
-		const last = tools[tools.length - 1]
-		const suffix = last
-			? ` · ${last.state === "failed" ? "✗" : last.state === "ok" ? "✓" : "•"} ${last.label.slice(0, 32)}`
-			: ""
-		return `better-prompt ${meter} ${phase} · ${clock} · ${tools.length} tool${tools.length === 1 ? "" : "s"}${failed ? ` · ${failed} failed` : ""}${suffix}`
+		return `better-prompt ${meter} ${phase}`
 	}
 
-	return <text>{line()}</text>
+	const clock = () => {
+		const seconds = Math.max(0, Math.floor((now() - props.state.started) / 1000))
+		return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
+	}
+
+	const tools = () => {
+		const progress = props.state
+		const suffix = progress.lastLabel
+			? ` · ${progress.lastState === "failed" ? "✗" : progress.lastState === "ok" ? "✓" : "•"} ${progress.lastLabel.slice(0, 32)}`
+			: ""
+		return `${progress.toolCount} tool${progress.toolCount === 1 ? "" : "s"}${progress.failedCount ? ` · ${progress.failedCount} failed` : ""}${suffix}`
+	}
+
+	return (
+		<text>
+			{header()} · {clock()} · {tools()}
+		</text>
+	)
 }
 
 function Review(props: { text: string; finish: (send: boolean) => void }) {
@@ -235,19 +224,12 @@ function Review(props: { text: string; finish: (send: boolean) => void }) {
 		props.finish(send)
 	}
 
+	// Let the dialog host own Esc: it clears a text selection before it closes the dialog.
 	context.keymap.layer(() => ({
-		mode: "global",
-		priority: 100,
+		mode: "modal",
 		commands: [
 			{ id: "better-prompt.review.send", title: "Send the improved prompt", bind: "return", run: () => finish(true) },
-			{
-				id: "better-prompt.review.discard",
-				title: "Discard the improved prompt",
-				bind: "escape",
-				run: () => finish(false),
-			},
 		],
-		bindings: ["better-prompt.review.send", "better-prompt.review.discard"],
 	}))
 
 	return (

@@ -47,5 +47,7 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; r
   the error names session ID. An empty reply is removed instead, since there is nothing to read.
 - The conversation and the request are fenced with a per-run nonce tag, and the helper is told to treat fenced content
   as data, so neither can pose as the surrounding instructions.
+- If the first call lands while the server is still registering the plugin for a new directory, it retries briefly
+  instead of failing with `rpc.unavailable`.
 - The helper reads the same `AGENTS.md` your agent does, but has none of the denied actions above.
 - One run per session at a time.

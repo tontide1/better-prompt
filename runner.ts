@@ -9,6 +9,7 @@ import {
 	parseMarkedPrompt,
 	type TranscriptMessage,
 } from "./better-prompt.ts"
+import { failureMessage } from "./failure.ts"
 import type { CancelResult, RunResult } from "./rpc.ts"
 
 export const HELPER_TIMEOUT_MS = 20 * 60 * 1000 // 20 minutes
@@ -76,7 +77,7 @@ export function createRunner(ctx: Context, onStarted: (sessionID: string, helper
 			return { ok: true, improved: result.improved, helperSessionID: result.helperSessionID }
 		} catch (error) {
 			if (error instanceof Cancelled) return { ok: false, reason: "cancelled", message: error.message }
-			return { ok: false, reason: "failed", message: error instanceof Error ? error.message : String(error) }
+			return { ok: false, reason: "failed", message: failureMessage(error) }
 		} finally {
 			clearTimeout(timer)
 			runs.delete(sessionID)

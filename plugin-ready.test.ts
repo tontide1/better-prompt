@@ -1,0 +1,89 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { PLUGIN_READY_ATTEMPTS, PLUGIN_READY_DELAY_MS, runWhenReady } from "./plugin-ready.ts"
+
+const MARKED: Awaited<ReturnType<typeof runWhenReady>> = { ok: true, improved: "Do it.", helperSessionID: "helper" }
+const unavailable = { type: "rpc.unavailable", message: "RPC is unavailable: better-prompt" }
+const noWait = async () => {}
+
+test("returns the first result without waiting", async () => {
+	let calls = 0
+	const result = await runWhenReady(async () => {
+		calls++
+		return MARKED
+	}, new AbortController().signal, noWait)
+	assert.deepEqual(result, MARKED)
+	assert.equal(calls, 1)
+})
+
+test("retries while the plugin is unavailable", async () => {
+	let calls = 0
+	const delays: number[] = []
+	const result = await runWhenReady(
+		async () => {
+			calls++
+			if (calls < 3) throw unavailable
+			return MARKED
+		},
+		new AbortController().signal,
+		async (ms) => {
+			delays.push(ms)
+		},
+	)
+	assert.deepEqual(result, MARKED)
+	assert.equal(calls, 3)
+	assert.deepEqual(delays, [PLUGIN_READY_DELAY_MS, PLUGIN_READY_DELAY_MS])
+})
+
+test("rethrows any other failure immediately", async () => {
+	let calls = 0
+	await assert.rejects(
+		runWhenReady(async () => {
+			calls++
+			throw { type: "rpc.invalid_input", message: "Expected object" }
+		}, new AbortController().signal, noWait),
+		{ type: "rpc.invalid_input" },
+	)
+	assert.equal(calls, 1)
+})
+
+test("gives up after the attempt budget", async () => {
+	let calls = 0
+	await assert.rejects(
+		runWhenReady(async () => {
+			calls++
+			throw unavailable
+		}, new AbortController().signal, noWait),
+		unavailable,
+	)
+	assert.equal(calls, PLUGIN_READY_ATTEMPTS)
+})
+
+test("stops retrying when the signal is already aborted", async () => {
+	const controller = new AbortController()
+	controller.abort()
+	let calls = 0
+	await assert.rejects(
+		runWhenReady(async () => {
+			calls++
+			throw unavailable
+		}, controller.signal, noWait),
+		unavailable,
+	)
+	assert.equal(calls, 1)
+})
+
+test("stops retrying when the signal aborts during the wait", async () => {
+	const controller = new AbortController()
+	let calls = 0
+	await assert.rejects(
+		runWhenReady(async () => {
+			calls++
+			throw unavailable
+		}, controller.signal, async () => {
+			controller.abort()
+		}),
+		unavailable,
+	)
+	assert.equal(calls, 1)
+})

@@ -11,6 +11,7 @@ interface FixtureOptions {
 	parent?: unknown[]
 	wait?: (signal: AbortSignal) => Promise<void>
 	onHelperContext?: (signal: AbortSignal) => void
+	getError?: unknown
 }
 
 function fixture(options: FixtureOptions = {}) {
@@ -33,7 +34,10 @@ function fixture(options: FixtureOptions = {}) {
 				if (input.sessionID === "helper") options.onHelperContext?.(request.signal)
 				return messages(input.sessionID)
 			},
-			get: async () => ({ agent: "build", model: { providerID: "p", modelID: "m" }, location: { directory: "/repo" } }),
+			get: async () => {
+				if (options.getError !== undefined) throw options.getError
+				return { agent: "build", model: { providerID: "p", modelID: "m" }, location: { directory: "/repo" } }
+			},
 			create: async () => {
 				calls.create++
 				return { id: "helper" }
@@ -190,6 +194,16 @@ test("removes the helper session when the reply is empty", async () => {
 
 	assert.deepEqual(result, { ok: false, reason: "failed", message: "The helper finished without replying." })
 	assert.equal(fx.calls.remove, 1)
+})
+
+test("formats a non-Error failure thrown by the session interface", async () => {
+	const fx = fixture({ getError: { type: "session.failed", message: "disk full" } })
+	const runner = createRunner(fx.ctx, () => {})
+
+	const result = await runner.run("ses_1", "go", new AbortController().signal)
+
+	assert.deepEqual(result, { ok: false, reason: "failed", message: "disk full" })
+	assert.equal(fx.calls.create, 0)
 })
 
 test("reports a failed model call and removes the helper session", async () => {

@@ -25,6 +25,8 @@ const CancelInput = portable(Schema.Struct({ sessionID: Schema.String }))
 const CancelOutput = portable(Schema.Struct({ cancelled: Schema.Boolean }))
 const StartedEventSchema = portable(Schema.Struct({ sessionID: Schema.String, helperSessionID: Schema.String }))
 
+// System failures (rpc.unavailable, rpc.invalid_input, ...) cannot be declared in a method's `errors` map: the schema
+// forbids `rpc.*` names there. The client normalizes and retries them instead (failure.ts, plugin-ready.ts).
 export const BetterPromptRpc = Rpc.define({
 	id: "better-prompt",
 	methods: {

@@ -1,6 +1,8 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { createSignal, onCleanup, Show } from "solid-js"
 import { BetterPromptRpc } from "./rpc.ts"
+import { failureMessage } from "./failure.ts"
+import { runWhenReady } from "./plugin-ready.ts"
 import {
 	beginText,
 	beginTool,
@@ -108,9 +110,10 @@ export default Plugin.define({
 
 			const client = context.client
 			try {
-				const result = await client
-					.rpc(BetterPromptRpc)
-					.run({ sessionID, prompt: prompt.trim() }, { signal: controller.signal })
+				const result = await runWhenReady(
+					() => client.rpc(BetterPromptRpc).run({ sessionID, prompt: prompt.trim() }, { signal: controller.signal }),
+					controller.signal,
+				)
 				// The helper stopped; freeze the footer while the review dialog is open.
 				setState((draft) => {
 					draft.active = false
@@ -128,7 +131,7 @@ export default Plugin.define({
 				toast("success", "Improved prompt sent.")
 			} catch (error) {
 				if (controller.signal.aborted) return
-				toast("error", `better-prompt failed: ${error instanceof Error ? error.message : String(error)}`)
+				toast("error", `better-prompt failed: ${failureMessage(error)}`)
 			} finally {
 				setState((draft) => Object.assign(draft, emptyRun()))
 			}
@@ -141,7 +144,7 @@ export default Plugin.define({
 				const result = await context.client.rpc(BetterPromptRpc).cancel({ sessionID: route.sessionID })
 				toast("info", result.cancelled ? "/better-prompt cancelled." : "No /better-prompt is running.")
 			} catch (error) {
-				toast("error", `better-prompt cancel failed: ${error instanceof Error ? error.message : String(error)}`)
+				toast("error", `better-prompt cancel failed: ${failureMessage(error)}`)
 			}
 		}
 

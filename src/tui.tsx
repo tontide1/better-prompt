@@ -3,6 +3,7 @@ import { createSignal, onCleanup, Show } from "solid-js"
 import { BetterPromptRpc } from "./rpc.ts"
 import { failureMessage } from "./failure.ts"
 import { runWhenReady } from "./plugin-ready.ts"
+import { rainbowBlocks } from "./rainbow.ts"
 import {
 	beginText,
 	beginTool,
@@ -13,13 +14,6 @@ import {
 	resetRun,
 	type RunState,
 } from "./run-state.ts"
-
-const RAINBOW = ["#ff4d4d", "#ff9f1a", "#ffe74c", "#3ddc84", "#2ec4ff", "#4f7cff", "#b06cff"]
-const BLOCKS = 3
-
-// Six-to-seven-color band: each frame shifts every block one palette step to the right.
-const rainbowBlocks = (frame: number): string[] =>
-	Array.from({ length: BLOCKS }, (_, index) => RAINBOW[(index - frame + RAINBOW.length * 100) % RAINBOW.length]!)
 
 export default Plugin.define({
 	id: "better-prompt.tui",
@@ -212,8 +206,8 @@ function Status(props: { state: RunState }) {
 		<text>
 			better-prompt{" "}
 			{rainbowBlocks(frame()).map((color) => (
-				// @ts-expect-error SpanProps omits fg, but SpanRenderable forwards TextNodeOptions at runtime.
-				<span fg={color}>▱</span>
+				// Solid's reconciler reads text-node colors from `style`, not from a direct `fg` prop.
+				<span style={{ fg: color }}>▱</span>
 			))}
 			{" · "}
 			{clock()}

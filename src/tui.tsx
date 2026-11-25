@@ -82,7 +82,7 @@ export default Plugin.define({
 					context.ui.dialog.clear()
 				}
 				context.ui.dialog.show(
-					() => <Review text={text} finish={finish} />,
+					() => <Review text={text} rows={context.renderer.height} finish={finish} />,
 					() => settle(null),
 				)
 				// show() resets presentation options, so this has to run after it.
@@ -217,7 +217,7 @@ function Status(props: { state: RunState }) {
 	)
 }
 
-function Review(props: { text: string; finish: (value: string | null) => void }) {
+function Review(props: { text: string; rows: number; finish: (value: string | null) => void }) {
 	const [error, setError] = createSignal("")
 	let editor: { readonly plainText: string } | undefined
 	let done = false
@@ -231,37 +231,37 @@ function Review(props: { text: string; finish: (value: string | null) => void })
 		props.finish(next)
 	}
 
+	// The dialog panel takes its height from this box, so a fixed row count keeps its
+	// background tight around the border instead of stretching to the renderer.
+	const height = Math.max(8, Math.min(28, Math.floor(props.rows * 0.7)))
+
 	return (
-		<box width="100%" height="100%" alignItems="center" justifyContent="center">
-			<box
-				width="80%"
-				maxWidth={110}
-				height="70%"
-				maxHeight={28}
-				padding={1}
-				border
-				borderStyle="rounded"
-				title="Improved prompt"
-				titleAlignment="center"
-				flexDirection="column"
-				gap={1}
-			>
-				<textarea
-					ref={(node) => {
-						editor = node
-					}}
-					flexGrow={1}
-					minHeight={0}
-					focused
-					initialValue={props.text}
-					onContentChange={() => {
-						if (error()) setError("")
-					}}
-					onSubmit={() => finish(editor?.plainText ?? props.text)}
-					keyBindings={[{ name: "return", ctrl: true, action: "submit" }]}
-				/>
-				<text>{error() || "Ctrl+Enter send · Esc discard · ↑↓ scroll"}</text>
-			</box>
+		<box
+			width="100%"
+			height={height}
+			padding={1}
+			border
+			borderStyle="rounded"
+			title="Improved prompt"
+			titleAlignment="center"
+			flexDirection="column"
+			gap={1}
+		>
+			<textarea
+				ref={(node) => {
+					editor = node
+				}}
+				flexGrow={1}
+				minHeight={0}
+				focused
+				initialValue={props.text}
+				onContentChange={() => {
+					if (error()) setError("")
+				}}
+				onSubmit={() => finish(editor?.plainText ?? props.text)}
+				keyBindings={[{ name: "return", ctrl: true, action: "submit" }]}
+			/>
+			<text>{error() || "Ctrl+Enter send · Esc discard · ↑↓ scroll"}</text>
 		</box>
 	)
 }

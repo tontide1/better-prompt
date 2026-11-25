@@ -1,4 +1,5 @@
-import { replyProgress, toolLabel } from "./better-prompt.ts"
+import { toolLabel } from "./format.ts"
+import { replyProgress } from "./prompt-protocol.ts"
 
 export type ToolState = "running" | "ok" | "failed"
 

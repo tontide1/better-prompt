@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { Context } from "@opencode/plugin/promise/plugin"
-import { createRunner, HELPER_TIMEOUT_MS } from "./runner.ts"
+import { createRunner, HELPER_TIMEOUT_MS } from "../src/runner.ts"
 
 const MARKED = "<improved-prompt>\nDo it.\n</improved-prompt>"
 

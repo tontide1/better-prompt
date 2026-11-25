@@ -51,3 +51,26 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; r
   instead of failing with `rpc.unavailable`.
 - The helper reads the same `AGENTS.md` your agent does, but has none of the denied actions above.
 - One run per session at a time.
+
+## Layout
+
+```text
+index.ts, tui.tsx        entrypoints OpenCode loads (thin re-exports)
+src/plugin.ts            server plugin setup and RPC registration
+src/tui.tsx              footer, event wiring, review dialog
+src/runner.ts            helper run lifecycle, timeout, cleanup
+src/prompt-protocol.ts   fenced task, marked-prompt parser, progress
+src/transcript.ts        transcript budgeting
+src/format.ts            path and tool labels
+src/run-state.ts         footer state reducer
+src/failure.ts           one formatter for any thrown value
+src/plugin-ready.ts      retry while a location registers its plugins
+test/                    node:test suites, one per module
+docs/review-2026-11-24.md   review findings, all fixed
+```
+
+## Development
+
+```sh
+npm test
+```

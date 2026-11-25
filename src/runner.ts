@@ -1,16 +1,11 @@
 import { readFileSync } from "node:fs"
 import type { SessionMessageInfo } from "@opencode/client"
 import type { Context } from "@opencode/plugin/promise/plugin"
-import {
-	buildHelperTask,
-	buildTranscript,
-	oneLine,
-	ParseError,
-	parseMarkedPrompt,
-	type TranscriptMessage,
-} from "./better-prompt.ts"
 import { failureMessage } from "./failure.ts"
+import { oneLine } from "./format.ts"
+import { buildHelperTask, ParseError, parseMarkedPrompt } from "./prompt-protocol.ts"
 import type { CancelResult, RunResult } from "./rpc.ts"
+import { buildTranscript, type TranscriptMessage } from "./transcript.ts"
 
 export const HELPER_TIMEOUT_MS = 20 * 60 * 1000 // 20 minutes
 

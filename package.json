@@ -7,6 +7,9 @@
   "exports": {
     ".": "./index.ts",
     "./tui": "./tui.tsx",
-    "./rpc": "./rpc.ts"
+    "./rpc": "./src/rpc.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
   }
 }

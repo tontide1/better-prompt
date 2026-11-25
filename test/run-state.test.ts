@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { beginText, beginTool, callTool, emptyRun, finishTool, pushDelta, resetRun } from "./run-state.ts"
+import { beginText, beginTool, callTool, emptyRun, finishTool, pushDelta, resetRun } from "../src/run-state.ts"
 
 test("starts a run clean and scoped to the session", () => {
 	const state = emptyRun()

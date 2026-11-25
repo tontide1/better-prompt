@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { failureMessage } from "./failure.ts"
+import { failureMessage } from "../src/failure.ts"
 
 test("uses an Error message", () => {
 	assert.equal(failureMessage(new Error("boom")), "boom")

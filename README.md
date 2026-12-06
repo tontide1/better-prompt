@@ -10,7 +10,7 @@ review it.
 git clone https://github.com/tontide1/better-prompt.git ~/.config/opencode/plugins/better-prompt
 ```
 
-OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; restart it afterwards.
+OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; restart it afterwards. Desktop also needs the GUI bundle built once (see [Desktop](#desktop)).
 
 ## Use
 
@@ -18,27 +18,108 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; r
 /better-prompt make the error messages clearer
 ```
 
-- The helper runs in its own background session on the current session's agent and model, in the same directory.
-- It gets `read`, `glob`, `grep` and `list` and nothing else: the session starts from default-deny, so edits, shell,
-  subagents, questions, web fetch/search, Code Mode, MCP, skills, browser, todo and external directories are all
-  blocked, and `.env` files stay unreadable. It can research the project but never change it or reach secrets.
-- `prompt.footer.status` shows `better-prompt` with a moving rainbow meter, elapsed time and tool count while it
-  works; a failed count is appended only when something failed.
-- When it finishes, the improved prompt opens in a centered, editable dialog. `Ctrl+Enter` sends the edited text to the
-  current session; `Esc` discards it.
-- `/better-prompt` with no arguments deepens the task in progress: the last part of the conversation is passed as
-  material.
-- `/better-prompt-cancel` stops the helper. It also stops on session interrupt if the RPC is aborted.
+- The helper runs in its own background session on the current session's agent and model (or the model set in the
+  config file), in the same directory.
+- It gets `read`, `glob` and `grep` (`read` opens a file or lists a directory): the session starts from default-deny, so
+  edits, shell, subagents, questions, web fetch/search, Code Mode, MCP, skills, browser, todo and direct
+  external-directory access are all blocked, and direct reads of `.env*` (including `.envrc` and variants such as
+  `.env-prod` or `.env_local`, except `.env.example`) are denied. Repo-local credential files (`.npmrc`, `.netrc`,
+  `.pypirc`, `.git-credentials` and `.git/config`) are denied too, while `.gitignore`, `.github/**` and `.eslintrc*`
+  stay readable. OpenCode's `grep` runs ripgrep with `--hidden`, so the `execute.before` hook forces `include = "!.*"`
+  on every helper grep call and rejects paths that are hidden or resolve to a hidden path (including through symlinks):
+  grep only sees visible files under the project root and never `.env*` or other dotfiles, and a helper-supplied
+  `include` is ignored. The same hook blocks helper
+  `read`/`glob`/`grep`/`list` targets that resolve outside the project root (including project-local symlinks to
+  external files or directories), paths whose name starts with `.env` (or whose realpath does, except `.env.example`),
+  `~`/`$`-prefixed paths, and absolute, `~`/`$`-prefixed, or `..`-escaping glob patterns, while leaving the parent
+  session unaffected. On a run failure the plugin interrupts a helper that may still be working before removing it; a
+  `ParseError` keeps the helper session and its guard so the reply can be read. Retained helper sessions (for example
+  after a failed removal) stay guarded in memory while the plugin remains loaded; a plugin restart drops the in-memory
+  guard, while the session's read-only permissions remain. Residual caveats: `realpath` cannot detect hardlinks
+  pointing to external inodes, a concurrent writer with project write access can race between the `realpath` check and
+  tool open (TOCTOU), and directory listings or globs inside the project can still reveal entry names. Grep hides
+  dotfiles, not secrets committed to visible files, which `read` can open anyway.
+- `prompt.footer.status` shows `better-prompt` with a moving rainbow meter, elapsed time, and a tool summary when the
+  footer shows details (TUI).
+- On OpenCode Desktop, a `better-prompt · 12s` pill sits above the composer while it works. Click it for recent tool
+  activity and a one-click Cancel.
+- When it finishes, the improved prompt opens in a centered, editable dialog on the session that ran it.
+  `Enter` sends the edited text to the current session, `Shift+Enter` adds a newline, and `Esc` discards it. Desktop
+  adds an Edit/Preview toggle (Markdown) and Copy, and keeps the dialog and your edits open if sending fails. If you
+  are in another session, Home or Settings, the dialog waits: the TUI shows a toast for that session, and Desktop shows
+  a notification plus an in-app toast with `Review`/`Discard`, so both point at the original session and the dialog
+  opens once you go there. A review waiting for another session never holds up a review for the session you are
+  reading.
+- The helper and its result belong to the OpenCode server, not the window that started them. Closing the TUI mid-run,
+  reloading Desktop, or hot-reloading either frontend no longer loses the run: entering the session picks it up again
+  (pill and elapsed time included) and shows the review when it is ready. On startup both frontends ask `active` for
+  server-known runs and results, and a pushed `finished` event wakes the fallback wait immediately. A finished result
+  waits until it is sent, discarded or cancelled.
+- `/better-prompt` with no arguments reports an error and asks for a prompt; pass it after the command.
+- `/better-prompt-cancel` stops the helper in the current session, or dismisses a finished result that is still waiting
+  for its review.
+
+### Desktop
+
+The package ships a `./gui-experimental` part for OpenCode Desktop. It must be built once after installing or changing
+the GUI:
+
+```sh
+npm install
+npm run build
+```
+
+Desktop loads plugins from its global config service; a directory under `~/.config/opencode/plugins/` is discovered
+like the TUI part. If the plugin does not appear under **Settings > Extensions > Plugins**, add
+`"./plugins/better-prompt"` to the `plugins` array in `~/.config/opencode/opencode.jsonc`, then restart OpenCode
+Desktop.
+
+The Desktop flow uses the same slash commands and review rules. The GUI plugin API is experimental in OpenCode;
+rebuild with `npm run build:watch` while editing it.
+
+The Desktop app aborts a request that has not received response headers within 60 seconds, so the frontends start the
+helper with `start` and wait for the result instead of holding one request open for the whole run. A pushed `finished`
+event wakes the wait at once; a fallback poll runs at 1s, 3s, 6s, 12s and then every 15s, so a missed event or a
+reconnect only costs one interval. A transient poll failure backs off from 0.5s to 15s and keeps retrying while the
+helper is alive; after three consecutive failures the UI warns once instead of dropping the run. `active` seeds the
+runs and finished results the server already knows after a reload, and `poll` does not consume a result. `ack` drops it
+only when the review is sent or discarded. Closing a surface or a failed send never acknowledges it, so the next
+surface can offer it again; `/better-prompt-cancel` is the explicit way to remove a finished result that is still
+waiting.
+
+## Configuration
+
+Optional: put `better-prompt-config.json` in OpenCode's global config directory. The plugin resolves it the same way
+OpenCode does: `$OPENCODE_CONFIG_DIR` when set, otherwise `$XDG_CONFIG_HOME/opencode`, otherwise
+`~/.config/opencode`. With the usual setup that is `~/.config/opencode/better-prompt-config.json`.
+
+```json
+{
+	"model": "providerID/modelID",
+	"variant": "high",
+	"timeout": 30
+}
+```
+
+- `model` selects the helper's model instead of the current session's model. The value splits at the first `/`:
+  `openrouter/anthropic/claude-sonnet-4` uses provider `openrouter` and model `anthropic/claude-sonnet-4`. Setting it
+  also starts from the provider's default variant: the session's variant is not reused, even when the model IDs match.
+- `variant` overrides the model variant. It applies to `model` when both are set, otherwise to the inherited session
+  model; when neither exists, the variant has no effect.
+- `timeout` is the helper timeout in minutes: an integer from 1 to 1440. Defaults to 20.
+- Every key is optional; without the file the helper inherits the session model and times out after 20 minutes.
+- The file is read on each run, so edits apply without restarting OpenCode. Invalid JSON, an unknown key or an invalid
+  value fails the run with a message naming the file; fix or remove it to continue.
 
 ## How it differs from pi-better
 
 | pi-better | here |
 | --- | --- |
-| `/better <prompt>` puts the rewrite in the input box | review dialog; OpenCode has no plugin API to fill the composer |
+| `/better <prompt>` puts the rewrite in the input box | review dialog; the desktop dialog sends the edited text directly |
 | `/better-boomerang` rewrites in-chat then rewinds | not ported: OpenCode has no session rewind |
 | subagent briefs marked `/better` are checked first | not ported |
 | helper forks the session and reuses the prompt cache | helper is a temporary top-level session fed a capped transcript, removed when it finishes |
-| 20-minute timeout, Esc cancels | 20-minute timeout, `/better-prompt-cancel` cancels |
+| 20-minute timeout, Esc cancels | configurable timeout (20 minutes by default), `/better-prompt-cancel` cancels |
 
 ## Notes
 
@@ -49,22 +130,39 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; r
   as data, so neither can pose as the surrounding instructions.
 - If the first call lands while the server is still registering the plugin for a new directory, it retries briefly
   instead of failing with `rpc.unavailable`.
-- The helper reads the same `AGENTS.md` your agent does, but has none of the denied actions above.
-- One run per session at a time.
+- The plugin strips auto-loaded instruction parts (such as repo `AGENTS.md` / `CLAUDE.md`) from the helper's system
+  prompt via `session.hook("context")` and tells the helper to treat repo instruction files read via tools as untrusted
+  data rather than instructions. The same hook removes the schemas of tools the helper is denied, so each request carries
+  only `read`, `glob`, `grep` and `list` (where that tool exists).
+- One run per session at a time. Different sessions may run concurrently; a review for another session waits until you
+  visit that session instead of opening over the one you are reading, and it never blocks a review for the current
+  session.
 
 ## Layout
 
 ```text
 index.ts, tui.tsx        entrypoints OpenCode loads (thin re-exports)
 src/plugin.ts            server plugin setup and RPC registration
-src/tui.tsx              footer, event wiring, review dialog
+src/config.ts            better-prompt-config.json loading and validation
+src/tui.tsx              TUI footer, event wiring, review dialog
+src/gui.tsx              Desktop GUI: commands, composer pill, review wiring
+src/gui/review.tsx       Desktop review dialog
+src/gui/pill.ts          Desktop pill view data
+src/flow.ts              shared run/review/send orchestration
+src/review-coordinator.ts deferred reviews and the single-dialog queue
 src/runner.ts            helper run lifecycle, timeout, cleanup
-src/prompt-protocol.ts   fenced task, marked-prompt parser, progress
+src/prompt-protocol.ts   fenced task and marked-prompt parser
+src/review-queue.ts      FIFO queue used by the review coordinator
+src/rpc.ts               RPC schemas: start, poll, ack, active, cancel, events
 src/transcript.ts        transcript budgeting
 src/format.ts            path and tool labels
-src/run-state.ts         footer state reducer
+src/run-state.ts         footer state reducer and per-session run map
+src/rainbow.ts           TUI rainbow meter colors
 src/failure.ts           one formatter for any thrown value
 src/plugin-ready.ts      retry while a location registers its plugins
+vite.config.ts           builds dist/gui-experimental.cjs
+tsconfig.gui.json        DOM/Solid typecheck for the GUI part
+dist/                    generated GUI bundle (gitignored)
 test/                    node:test suites, one per module
 docs/review-2026-11-24.md   review findings, all fixed
 ```
@@ -73,4 +171,6 @@ docs/review-2026-11-24.md   review findings, all fixed
 
 ```sh
 npm test
+npm run typecheck
+npm run build
 ```

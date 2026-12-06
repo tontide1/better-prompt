@@ -1,5 +1,4 @@
 import { toolLabel } from "./format.ts"
-import { replyProgress } from "./prompt-protocol.ts"
 
 export type ToolState = "running" | "ok" | "failed"
 
@@ -13,37 +12,35 @@ export interface HelperTool {
 export interface RunState {
 	sessionID: string
 	helper: string
-	/** Bounded tail of the streaming reply: enough to spot fresh markers without storing the whole reply. */
-	tail: string
-	/** Highest answer marker seen so far; monotonic across text parts so the footer never regresses. */
-	answered: number
-	writingPrompt: boolean
 	toolCount: number
 	failedCount: number
 	lastLabel: string
 	lastState: ToolState | ""
 	tools: HelperTool[]
 	started: number
+	/** Set when the helper stops, so an inactive footer keeps the elapsed time it froze at. */
+	finished: number
 	/** True while the RPC run is in flight; the footer animation stops once the helper replies. */
 	active: boolean
 }
 
-const TAIL_MAX_CHARS = 512
-
 export const emptyRun = (): RunState => ({
 	sessionID: "",
 	helper: "",
-	tail: "",
-	answered: 0,
-	writingPrompt: false,
 	toolCount: 0,
 	failedCount: 0,
 	lastLabel: "",
 	lastState: "",
 	tools: [],
 	started: 0,
+	finished: 0,
 	active: false,
 })
+
+/** Footer state keyed by the parent session that started the run. */
+export type RunMap = Record<string, RunState>
+
+export const emptyRuns = (): RunMap => ({})
 
 export function resetRun(state: RunState, sessionID: string, started: number): void {
 	Object.assign(state, emptyRun())
@@ -52,16 +49,47 @@ export function resetRun(state: RunState, sessionID: string, started: number): v
 	state.active = true
 }
 
-// A new assistant text part continues the answer; a separator keeps markers from gluing onto the previous part.
-export function beginText(state: RunState): void {
-	state.tail = `${state.tail}\n`.slice(-TAIL_MAX_CHARS)
+export function startSessionRun(runs: RunMap, sessionID: string, started: number): void {
+	const state = runs[sessionID] ?? emptyRun()
+	resetRun(state, sessionID, started)
+	runs[sessionID] = state
 }
 
-export function pushDelta(state: RunState, delta: string): void {
-	state.tail = `${state.tail}${delta}`.slice(-TAIL_MAX_CHARS)
-	const progress = replyProgress(state.tail)
-	state.answered = Math.max(state.answered, progress.answered)
-	state.writingPrompt ||= progress.writingPrompt
+export function sessionRun(runs: RunMap, sessionID: string | undefined): RunState | undefined {
+	return sessionID ? runs[sessionID] : undefined
+}
+
+export function clearSessionRun(runs: RunMap, sessionID: string): void {
+	delete runs[sessionID]
+}
+
+/** Freeze the elapsed clock when the helper stops; the review dialog may keep the footer mounted. */
+export function finishRun(state: RunState, finished = Date.now()): void {
+	state.active = false
+	state.finished = finished
+}
+
+/** Elapsed seconds: live while active, frozen at `finished` once the run stops. */
+export function elapsedSeconds(state: RunState, now: number): number {
+	const end = state.active ? now : state.finished || now
+	return Math.max(0, Math.floor((end - state.started) / 1000))
+}
+
+/** Returns false when the event belongs to a run this TUI is no longer tracking. */
+export function setRunHelper(runs: RunMap, sessionID: string, helperSessionID: string): boolean {
+	const state = runs[sessionID]
+	if (!state) return false
+	state.helper = helperSessionID
+	return true
+}
+
+/** Tool events carry the helper session, so resolve it back to the parent run that owns it. */
+export function parentForHelper(runs: RunMap, helperSessionID: string): string | undefined {
+	if (!helperSessionID) return undefined
+	for (const [sessionID, state] of Object.entries(runs)) {
+		if (state.helper === helperSessionID) return sessionID
+	}
+	return undefined
 }
 
 function recount(state: RunState): void {
@@ -96,4 +124,14 @@ export function finishTool(state: RunState, id: string, result: "ok" | "failed")
 	const entry = upsert(state, id, "tool")
 	entry.state = result
 	recount(state)
+}
+
+/** One footer line: tool count, failure count, then the most recent tool and how it ended. */
+export function toolSummary(state: RunState, labelMax = 24): string {
+	const count = `${state.toolCount} tool${state.toolCount === 1 ? "" : "s"}`
+	const failed = state.failedCount ? ` · ${state.failedCount} failed` : ""
+	if (!state.lastLabel || !state.lastState) return `${count}${failed}`
+	const label =
+		state.lastLabel.length > labelMax ? `${state.lastLabel.slice(0, labelMax - 1)}…` : state.lastLabel
+	return `${count} · ${label} ${state.lastState}${failed}`
 }

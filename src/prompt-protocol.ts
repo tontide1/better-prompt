@@ -3,22 +3,22 @@ import { randomUUID } from "node:crypto"
 const OPEN = "<improved-prompt>"
 const CLOSE = "</improved-prompt>"
 // Both tags count only on a line of their own; the prompt itself may mention them inline.
-const OPEN_LINE = `\n${OPEN}\n`
-const CLOSE_LINE = `\n${CLOSE}`
+const openTag = (nonce?: string) => (nonce ? `<improved-prompt-${nonce}>` : OPEN)
+const closeTag = (nonce?: string) => (nonce ? `</improved-prompt-${nonce}>` : CLOSE)
 
 const normalizeNewlines = (text: string): string => text.replace(/\r\n?/g, "\n")
 
-const returnSection = (last: number, what: string) => `## Return
+const returnSection = (what: string, open: string, close: string) => `## Return
 
-Give answers (1) to (${last}) in your reply, each starting a new line with its number, like "(1)". Then end it with the ${what}, complete, between these two lines and nothing after them:
+Reply with only the ${what}, complete, between these two lines and nothing before or after them:
 
-${OPEN}
+${open}
 the ${what}
-${CLOSE}`
+${close}`
 
 export class ParseError extends Error {}
 
-const randomNonce = (): string => randomUUID()
+export const randomNonce = (): string => randomUUID()
 
 // Untrusted material (the conversation and the request) is fenced with a per-run nonce so neither can close the fence
 // and pose as the surrounding instructions. The nonce is unpredictable, so an injection cannot reproduce the tags.
@@ -35,25 +35,28 @@ export function buildHelperTask(helper: string, prompt: string, transcript = "",
 				"None given: deepen the task in progress in the conversation so far, including any feedback I gave on work already done.",
 		),
 	)
-	parts.push(returnSection(4, "rewritten prompt"))
+	parts.push(returnSection("rewritten prompt", openTag(nonce), closeTag(nonce)))
 	return parts.join("\n\n")
 }
 
-export function parseMarkedPrompt(reply: string): string {
-	const text = normalizeNewlines(reply)
-	const end = text.lastIndexOf(CLOSE_LINE)
-	const before = `\n${text.slice(0, Math.max(end, 0))}`
-	const start = before.lastIndexOf(OPEN_LINE)
-	if (end < 0 || start < 0) throw new ParseError(`The reply has no ${OPEN} … ${CLOSE} block.`)
-	const prompt = before.slice(start + OPEN_LINE.length).trim()
-	if (!prompt) throw new ParseError(`The reply's ${OPEN} block is empty.`)
-	return prompt
-}
-
-export function replyProgress(text: string): { answered: number; writingPrompt: boolean } {
-	const normalized = normalizeNewlines(text)
-	let answered = 0
-	for (const [, n] of normalized.matchAll(/^\W*\(([1-4])\)/gm)) answered = Math.max(answered, Number(n))
-	const before = `\n${normalized}`
-	return { answered, writingPrompt: before.includes(OPEN_LINE) || before.endsWith(`\n${OPEN}`) }
+export function parseMarkedPrompt(reply: string, nonce?: string): string {
+	const open = openTag(nonce)
+	const close = closeTag(nonce)
+	const lines = normalizeNewlines(reply).split("\n")
+	const closeIndex = lines.findLastIndex((line) => line.trim() === close)
+	// A nonce cannot legitimately appear inside the rewritten prompt, so the last open tag before the close tag is the
+	// real block even when the model echoed the Return template first. Without a nonce the prompt may quote the tags, so
+	// the first open tag stays the start of the block.
+	const openIndex =
+		closeIndex < 0
+			? -1
+			: nonce
+				? lines.findLastIndex((line, index) => index < closeIndex && line.trim() === open)
+				: lines.findIndex((line) => line.trim() === open)
+	if (openIndex < 0 || closeIndex < 0 || closeIndex <= openIndex) {
+		throw new ParseError(`The reply has no ${open} … ${close} block.`)
+	}
+	const improved = lines.slice(openIndex + 1, closeIndex).join("\n").trim()
+	if (!improved) throw new ParseError(`The reply's ${open} block is empty.`)
+	return improved
 }

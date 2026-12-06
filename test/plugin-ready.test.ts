@@ -73,6 +73,21 @@ test("stops retrying when the signal is already aborted", async () => {
 	assert.equal(calls, 1)
 })
 
+test("retries generic RPC calls such as cancel while the plugin is unavailable", async () => {
+	let calls = 0
+	const result = await runWhenReady(
+		async () => {
+			calls++
+			if (calls === 1) throw unavailable
+			return { cancelled: false }
+		},
+		new AbortController().signal,
+		noWait,
+	)
+	assert.deepEqual(result, { cancelled: false })
+	assert.equal(calls, 2)
+})
+
 test("stops retrying when the signal aborts during the wait", async () => {
 	const controller = new AbortController()
 	let calls = 0
@@ -85,5 +100,23 @@ test("stops retrying when the signal aborts during the wait", async () => {
 		}),
 		unavailable,
 	)
+	assert.equal(calls, 1)
+})
+
+test("aborts the default retry delay immediately instead of waiting for its timer", { timeout: 1000 }, async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] })
+	const controller = new AbortController()
+	let calls = 0
+	const pending = runWhenReady(async () => {
+		calls++
+		throw unavailable
+	}, controller.signal)
+	// Let the first failure reach the delay before aborting it.
+	for (let i = 0; i < 5; i++) await Promise.resolve()
+	controller.abort()
+	await assert.rejects(pending, unavailable)
+	assert.equal(calls, 1)
+	// The timer was cleared: advancing past the delay cannot schedule another attempt.
+	t.mock.timers.tick(PLUGIN_READY_DELAY_MS)
 	assert.equal(calls, 1)
 })

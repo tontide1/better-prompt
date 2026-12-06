@@ -13,6 +13,7 @@ import {
 import { createReviewCoordinator } from "./review-coordinator.ts"
 import { runningPill } from "./gui/pill.ts"
 import { ReviewDialog } from "./gui/review.tsx"
+import { deferredReviewDescription } from "./gui/toast.ts"
 import { runWhenReady } from "./plugin-ready.ts"
 import {
 	beginTool,
@@ -304,11 +305,9 @@ export default Plugin.define({
 				// the entry point. Review only opens the tab; the coordinator's focus call on arrival shows the dialog.
 				const toast = ctx.toast.show({
 					title: "Improved prompt ready",
-					// The host deduplicates equal toasts. Include the session in the description so two background
-					// sessions never replace each other's entry point.
-					description: input.sessionLabel
-						? `For ${input.sessionLabel} (${input.sessionID}).`
-						: `For session ${input.sessionID}.`,
+					// The host deduplicates equal toasts. The description names the server with the session so two
+					// background sessions never replace each other's entry point.
+					description: deferredReviewDescription(input),
 					persistent: true,
 					actions: [
 						{

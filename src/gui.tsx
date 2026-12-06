@@ -388,7 +388,10 @@ export default Plugin.define({
 				)
 			},
 			review,
-			toast: (variant, message) => {
+			toast: (variant, message, kind) => {
+				// The review dialog and the timeline already confirm a send or discard. A host toast would sit in
+				// the bottom-right corner next to the composer, so Desktop keeps this decision quiet.
+				if (kind === "outcome") return
 				const tone = variant === "success" || variant === "error" ? variant : "default"
 				// Keep short outcomes to one line: the host gives a toast a fixed width, so a separate description row only
 				// adds height. Long warnings and errors still get the description.

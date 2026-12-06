@@ -41,6 +41,9 @@ export interface FlowReviewInput extends FlowTarget {
 	readonly send: (text: string) => Promise<void>
 }
 
+/** Marks a toast as the result of the review decision rather than a warning or error. */
+export type FlowToastKind = "outcome"
+
 export interface FlowDeps {
 	currentSession(): FlowSession | undefined
 	start(input: FlowRunInput, options: { readonly signal: AbortSignal }): Promise<StartResult>
@@ -51,7 +54,7 @@ export interface FlowDeps {
 	send(input: FlowTarget & { readonly text: string }, options: { readonly signal: AbortSignal }): Promise<void>
 	/** Resolves null when the surface went away without deciding; the result then survives for the next surface. */
 	review(input: FlowReviewInput): Promise<FlowReviewOutcome | null>
-	toast(variant: FlowToastVariant, message: string): void
+	toast(variant: FlowToastVariant, message: string, kind?: FlowToastKind): void
 	started(session: FlowSession, at: number): void
 	finished(session: FlowSession): void
 	cleared(session: FlowSession): void
@@ -227,8 +230,8 @@ export function createFlow(deps: FlowDeps): Flow {
 		// Null means the surface went away without deciding (a closed window, a dialog the host dismissed mid-send).
 		// Leave the stored result for the next surface; only a real decision may acknowledge it.
 		if (outcome === null) return
-		if (outcome === "discarded") deps.toast("info", "Improved prompt discarded.")
-		else deps.toast("success", "Improved prompt sent.")
+		if (outcome === "discarded") deps.toast("info", "Improved prompt discarded.", "outcome")
+		else deps.toast("success", "Improved prompt sent.", "outcome")
 		// An aborted surface settles the review without acknowledging: the result must survive for the surface that
 		// reopens. Only a real decision (or a failed run) drops it.
 		await ack(session, found.runID)

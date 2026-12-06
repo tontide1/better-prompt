@@ -13,7 +13,7 @@ const DONE: PollResult = {
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 function harness(overrides: Partial<FlowDeps> = {}) {
-	const toasts: Array<{ variant: string; message: string }> = []
+	const toasts: Array<{ variant: string; message: string; kind?: string }> = []
 	const calls = {
 		started: [] as Array<{ id: string; key?: string; serverID?: string; at: number }>,
 		finished: [] as string[],
@@ -44,7 +44,7 @@ function harness(overrides: Partial<FlowDeps> = {}) {
 			await input.send(input.improved)
 			return "sent"
 		},
-		toast: (variant, message) => toasts.push({ variant, message }),
+		toast: (variant, message, kind) => toasts.push({ variant, message, ...(kind ? { kind } : {}) }),
 		started: (session, at) =>
 			calls.started.push({
 				id: session.id,
@@ -96,7 +96,7 @@ test("runs the helper, reviews, and sends the edited prompt", async () => {
 	assert.deepEqual(h.calls.finished, ["ses_1"])
 	assert.deepEqual(h.calls.cleared, ["ses_1"])
 	assert.deepEqual(h.acks, [{ sessionID: "ses_1", runID: "run_1" }])
-	assert.deepEqual(h.toasts, [{ variant: "success", message: "Improved prompt sent." }])
+	assert.deepEqual(h.toasts, [{ variant: "success", message: "Improved prompt sent.", kind: "outcome" }])
 })
 
 test("rejects an empty prompt before calling the helper", async () => {
@@ -202,6 +202,7 @@ test("discards the review without sending", async () => {
 
 	assert.equal(sent, false)
 	assert.equal(h.toasts.at(-1)?.message, "Improved prompt discarded.")
+	assert.equal(h.toasts.at(-1)?.kind, "outcome")
 	assert.deepEqual(h.acks, [{ sessionID: "ses_1", runID: "run_1" }])
 })
 
@@ -286,7 +287,7 @@ test("adopts a stored result after the surface reopens", async () => {
 	assert.deepEqual(h.calls.cleared, ["ses_1"])
 	assert.deepEqual(sent, [{ sessionID: "ses_1", text: "edited" }])
 	assert.deepEqual(h.acks, [{ sessionID: "ses_1", runID: "run_9" }])
-	assert.deepEqual(h.toasts, [{ variant: "success", message: "Improved prompt sent." }])
+	assert.deepEqual(h.toasts, [{ variant: "success", message: "Improved prompt sent.", kind: "outcome" }])
 })
 
 test("adopt stays silent when the session has no stored run", async () => {
@@ -410,7 +411,7 @@ test("retries transient poll failures without dropping the run", async (t) => {
 
 	assert.equal(h.flow.busy("ses_1"), false)
 	assert.deepEqual(h.calls.cleared, ["ses_1"])
-	assert.deepEqual(h.toasts, [{ variant: "success", message: "Improved prompt sent." }])
+	assert.deepEqual(h.toasts, [{ variant: "success", message: "Improved prompt sent.", kind: "outcome" }])
 })
 
 test("warns once after repeated poll failures and keeps the run alive", async (t) => {

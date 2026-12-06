@@ -19,7 +19,6 @@ import {
 	sessionRun,
 	setRunHelper,
 	startSessionRun,
-	toolSummary,
 	type RunMap,
 	type RunState,
 } from "./run-state.ts"
@@ -320,7 +319,7 @@ export default Plugin.define({
 					const run = () => sessionRun(state, input.sessionID)
 					return (
 						<Show when={run()?.started ? run() : undefined}>
-							{(current) => <Status state={current()} details={input.showDetails} />}
+							{(current) => <Status state={current()} />}
 						</Show>
 					)
 				},
@@ -340,7 +339,7 @@ export default Plugin.define({
 	},
 })
 
-function Status(props: { state: RunState; details: boolean }) {
+function Status(props: { state: RunState }) {
 	const [now, setNow] = createSignal(Date.now())
 	const [frame, setFrame] = createSignal(0)
 	// Only animate while the helper is running; the effect's cleanup also stops both timers when it finishes.
@@ -372,7 +371,6 @@ function Status(props: { state: RunState; details: boolean }) {
 			<span style={{ fg: colors()[2] }}>▱</span>
 			{" · "}
 			{clock()}
-			{props.details && props.state.toolCount > 0 ? ` · ${toolSummary(props.state, 36)}` : ""}
 		</text>
 	)
 }

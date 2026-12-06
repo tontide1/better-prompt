@@ -39,8 +39,7 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; r
   pointing to external inodes, a concurrent writer with project write access can race between the `realpath` check and
   tool open (TOCTOU), and directory listings or globs inside the project can still reveal entry names. Grep hides
   dotfiles, not secrets committed to visible files, which `read` can open anyway.
-- `prompt.footer.status` shows `better-prompt` with a moving rainbow meter, elapsed time, and a tool summary when the
-  footer shows details (TUI).
+- `prompt.footer.status` shows `better-prompt` with a moving rainbow meter and elapsed time (TUI).
 - On OpenCode Desktop, a `better-prompt · 12s` pill sits above the composer while it works. Click it for recent tool
   activity and a one-click Cancel.
 - When it finishes, the improved prompt opens in a centered, editable dialog on the session that ran it.

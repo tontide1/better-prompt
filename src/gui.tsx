@@ -108,7 +108,7 @@ const STYLE = `
 }
 .better-prompt-error {
 	margin: 0;
-	color: var(--color-danger, #e5484d);
+	color: var(--text-error, #e5484d);
 	font-size: 12px;
 }
 `

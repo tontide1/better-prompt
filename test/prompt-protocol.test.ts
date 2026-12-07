@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { buildHelperTask, parseMarkedPrompt, ParseError } from "../src/prompt-protocol.ts"
+import { buildHelperTask, parseMarkedPrompt, ParseError } from "../src/server/prompt-protocol.ts"
 
 const replied = `(1) A pro would write it down.
 (2) The source is index.ts.

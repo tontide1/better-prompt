@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import type { FlowReviewOutcome } from "../src/flow.ts"
-import { createReviewCoordinator } from "../src/review-coordinator.ts"
+import type { FlowReviewOutcome } from "../src/client/flow.ts"
+import { createReviewCoordinator } from "../src/client/review-coordinator.ts"
 
 function deferred<T>() {
 	let resolve!: (value: T) => void

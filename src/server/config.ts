@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { failureMessage } from "./failure.ts"
+import { failureMessage } from "../shared/failure.ts"
+import { errnoCode } from "./guard.ts"
 
 export const CONFIG_FILENAME = "better-prompt-config.json"
 export const DEFAULT_TIMEOUT_MINUTES = 20
@@ -103,10 +104,4 @@ function parseTimeout(value: unknown, fail: (detail: string) => never): number {
 		fail(`"timeout" must be an integer from ${MIN_TIMEOUT_MINUTES} to ${MAX_TIMEOUT_MINUTES} minutes`)
 	}
 	return value
-}
-
-function errnoCode(error: unknown): string | undefined {
-	return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
-		? error.code
-		: undefined
 }

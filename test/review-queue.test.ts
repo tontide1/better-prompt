@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { createReviewQueue } from "../src/review-queue.ts"
+import { createReviewQueue } from "../src/client/review-queue.ts"
 
 function deferred<T>() {
 	let resolve!: (value: T) => void

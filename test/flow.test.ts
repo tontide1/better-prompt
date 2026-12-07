@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { createFlow, type FlowDeps, type FlowReviewInput, type FlowSession } from "../src/flow.ts"
-import type { PollResult, StartResult } from "../src/rpc.ts"
+import { createFlow, type FlowDeps, type FlowReviewInput, type FlowSession } from "../src/client/flow.ts"
+import type { PollResult, StartResult } from "../src/shared/rpc.ts"
 
 const DONE: PollResult = {
 	state: "done",
@@ -12,7 +12,7 @@ const DONE: PollResult = {
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 
-function harness(overrides: Partial<FlowDeps> = {}) {
+function harness(overrides: Partial<FlowDeps> = {}, { autoNotify = true }: { autoNotify?: boolean } = {}) {
 	const toasts: Array<{ variant: string; message: string; kind?: string }> = []
 	const calls = {
 		started: [] as Array<{ id: string; key?: string; serverID?: string; at: number }>,
@@ -22,12 +22,15 @@ function harness(overrides: Partial<FlowDeps> = {}) {
 	const acks: Array<{ sessionID: string; runID: string; key?: string; serverID?: string }> = []
 	let session: FlowSession | undefined = { id: "ses_1", label: "project" }
 	let lastPrompt = "improved"
+	const baseStart: FlowDeps["start"] =
+		overrides.start ??
+		(async (input) => {
+			lastPrompt = `improved: ${input.prompt}`
+			return { started: true, runID: "run_1", startedAt: 1000 }
+		})
+	let flow!: ReturnType<typeof createFlow>
 	const deps: FlowDeps = {
 		currentSession: () => session,
-		start: async (input) => {
-			lastPrompt = `improved: ${input.prompt}`
-			return { started: true }
-		},
 		poll: async () => ({
 			state: "done",
 			runID: "run_1",
@@ -55,9 +58,16 @@ function harness(overrides: Partial<FlowDeps> = {}) {
 		finished: (session) => calls.finished.push(session.id),
 		cleared: (session) => calls.cleared.push(session.id),
 		...overrides,
+		start: async (input, options) => {
+			const result = await baseStart(input, options)
+			// Simulate the server's pushed `finished` event so tests unrelated to fallback timers do not sleep 1 s.
+			if (autoNotify && result.started) queueMicrotask(() => flow.notify(input.sessionID))
+			return result
+		},
 	}
+	flow = createFlow(deps)
 	return {
-		flow: createFlow(deps),
+		flow,
 		toasts,
 		acks,
 		calls,
@@ -106,7 +116,7 @@ test("starts the explicit session instead of a different current session", async
 		currentSession: () => ({ id: "ses_current", key: "s1\nses_current", serverID: "s1" }),
 		start: async (input) => {
 			seen.push(`start:${input.serverID}:${input.key}:${input.sessionID}`)
-			return { started: true }
+			return { started: true, runID: "run_1", startedAt: 1000 }
 		},
 		poll: async () => DONE,
 		review: async (input) => {
@@ -139,7 +149,7 @@ test("starts the explicit session when no session is current", async () => {
 		currentSession: () => undefined,
 		start: async (input) => {
 			seen.push(`start:${input.serverID}:${input.key}:${input.sessionID}`)
-			return { started: true }
+			return { started: true, runID: "run_1", startedAt: 1000 }
 		},
 		poll: async () => ({ state: "gone" }),
 		started: (session) => {
@@ -160,7 +170,7 @@ test("rejects an empty prompt before calling the helper", async () => {
 	const h = harness({
 		start: async () => {
 			ran = true
-			return { started: true }
+			return { started: true, runID: "run_1", startedAt: 1000 }
 		},
 	})
 
@@ -216,7 +226,7 @@ test("does not start a second run in the same session", async () => {
 		start: async (): Promise<StartResult> => {
 			runs++
 			await gate
-			return { started: true }
+			return { started: true, runID: "run_1", startedAt: 1000 }
 		},
 	})
 
@@ -237,7 +247,7 @@ test("cancels the local run and the server helper", async () => {
 		start: (_input, options) =>
 			new Promise<StartResult>((resolve) => {
 				signal = options.signal
-				options.signal.addEventListener("abort", () => resolve({ started: true }), { once: true })
+				options.signal.addEventListener("abort", () => resolve({ started: true, runID: "run_1", startedAt: 1000 }), { once: true })
 			}),
 		cancel: async () => {
 			cancelled++
@@ -314,7 +324,7 @@ test("dispose aborts an in-flight run", async () => {
 		start: (_input, options) => {
 			signal = options.signal
 			return new Promise<StartResult>((resolve) => {
-				options.signal.addEventListener("abort", () => resolve({ started: true }), { once: true })
+				options.signal.addEventListener("abort", () => resolve({ started: true, runID: "run_1", startedAt: 1000 }), { once: true })
 			})
 		},
 	})
@@ -340,7 +350,7 @@ test("a start after dispose is a no-op", async () => {
 		},
 		start: async () => {
 			starts++
-			return { started: true }
+			return { started: true, runID: "run_1", startedAt: 1000 }
 		},
 		poll: async () => {
 			polls++
@@ -436,18 +446,27 @@ test("a review that goes away without aborting leaves the result unacknowledged"
 test("notify wakes the fallback wait before its interval", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] })
 	let polls = 0
-	const h = harness({
-		poll: async () => {
-			polls++
-			return polls === 1 ? { state: "running", startedAt: 1000 } : DONE
+	const h = harness(
+		{
+			poll: async () => {
+				polls++
+				return polls === 1 ? { state: "running", startedAt: 1000 } : DONE
+			},
 		},
-	})
+		{ autoNotify: false },
+	)
 
 	const run = h.flow.start("one")
 	await flush()
-	assert.equal(polls, 1)
+	// A start that already knows the run waits for the push or the interval instead of polling at t=0.
+	assert.equal(polls, 0)
 
 	// The 1 s fallback timer has not fired; the pushed finished event must wake the wait immediately.
+	h.flow.notify("ses_1")
+	await flush()
+	assert.equal(polls, 1)
+	assert.equal(h.flow.busy("ses_1"), true)
+
 	h.flow.notify("ses_1")
 	await flush()
 	assert.equal(polls, 2)
@@ -459,13 +478,16 @@ test("notify wakes the fallback wait before its interval", async (t) => {
 test("a pushed start skips the redundant first poll", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] })
 	let polls = 0
-	const h = harness({
-		start: async () => ({ started: true, runID: "run_1", startedAt: 1000 }),
-		poll: async () => {
-			polls++
-			return DONE
+	const h = harness(
+		{
+			start: async () => ({ started: true, runID: "run_1", startedAt: 1000 }),
+			poll: async () => {
+				polls++
+				return DONE
+			},
 		},
-	})
+		{ autoNotify: false },
+	)
 
 	const run = h.flow.start("one")
 	await flush()
@@ -482,20 +504,29 @@ test("a pushed start skips the redundant first poll", async (t) => {
 test("retries transient poll failures without dropping the run", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] })
 	let polls = 0
-	const h = harness({
-		poll: async () => {
-			polls++
-			if (polls < 3) throw new TypeError("fetch failed")
-			return DONE
+	const h = harness(
+		{
+			poll: async () => {
+				polls++
+				if (polls < 3) throw new TypeError("fetch failed")
+				return DONE
+			},
 		},
-	})
+		{ autoNotify: false },
+	)
 
 	const run = h.flow.start("one")
 	await flush()
-	assert.equal(polls, 1)
+	assert.equal(polls, 0)
 	assert.equal(h.flow.busy("ses_1"), true)
 	assert.deepEqual(h.calls.cleared, [])
 	assert.equal(h.toasts.some((toast) => toast.variant === "error"), false)
+
+	// The start already knows the run, so wake the wait once; the retry backoff then takes over.
+	h.flow.notify("ses_1")
+	await flush()
+	assert.equal(polls, 1)
+	assert.equal(h.flow.busy("ses_1"), true)
 
 	t.mock.timers.tick(500)
 	await flush()
@@ -515,15 +546,22 @@ test("retries transient poll failures without dropping the run", async (t) => {
 test("warns once after repeated poll failures and keeps the run alive", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] })
 	let polls = 0
-	const h = harness({
-		poll: async () => {
-			polls++
-			throw new TypeError("fetch failed")
+	const h = harness(
+		{
+			poll: async () => {
+				polls++
+				throw new TypeError("fetch failed")
+			},
 		},
-	})
+		{ autoNotify: false },
+	)
 
 	const run = h.flow.start("one")
 	await flush()
+	assert.equal(polls, 0)
+	h.flow.notify("ses_1")
+	await flush()
+	assert.equal(polls, 1)
 	t.mock.timers.tick(500)
 	await flush()
 	t.mock.timers.tick(1000)
@@ -562,32 +600,35 @@ test("keys controllers by FlowSession.key while RPCs keep the session id", async
 	let current: FlowSession = { id: "ses_1", key: "s1\nses_1", serverID: "s1" }
 	const polled: string[] = []
 	const reviews: FlowReviewInput[] = []
-	const h = harness({
-		currentSession: () => current,
-		start: async () => ({ started: true }),
-		poll: async (input) => {
-			polled.push(input.sessionID)
-			if (polled.length === 1) return { state: "running", startedAt: 1000 }
-			if (polled.length === 2) {
+	const h = harness(
+		{
+			currentSession: () => current,
+			start: async () => ({ started: true, runID: "run_1", startedAt: 1000 }),
+			poll: async (input) => {
+				polled.push(input.sessionID)
+				if (polled.length === 1) return { state: "running", startedAt: 1000 }
+				if (polled.length === 2) {
+					return {
+						state: "done",
+						runID: "run_b",
+						startedAt: 1000,
+						result: { ok: true, improved: "b", helperSessionID: "helper_b" },
+					}
+				}
 				return {
 					state: "done",
-					runID: "run_b",
+					runID: "run_a",
 					startedAt: 1000,
-					result: { ok: true, improved: "b", helperSessionID: "helper_b" },
+					result: { ok: true, improved: "a", helperSessionID: "helper_a" },
 				}
-			}
-			return {
-				state: "done",
-				runID: "run_a",
-				startedAt: 1000,
-				result: { ok: true, improved: "a", helperSessionID: "helper_a" },
-			}
+			},
+			review: async (input) => {
+				reviews.push(input)
+				return "discarded"
+			},
 		},
-		review: async (input) => {
-			reviews.push(input)
-			return "discarded"
-		},
-	})
+		{ autoNotify: false },
+	)
 
 	const first = h.flow.start("one")
 	await flush()
@@ -595,6 +636,8 @@ test("keys controllers by FlowSession.key while RPCs keep the session id", async
 
 	current = { id: "ses_1", key: "s2\nses_1", serverID: "s2" }
 	const second = h.flow.start("two")
+	await flush()
+	h.flow.notify("ses_1")
 	await second
 
 	assert.equal(h.flow.busy("s2\nses_1"), false)
@@ -670,42 +713,45 @@ test("passes the server and key through every RPC target", async () => {
 	let current: FlowSession = { id: "ses_1", key: "s1\nses_1", serverID: "s1" }
 	const seen: Array<{ op: string; sessionID: string; key?: string; serverID?: string }> = []
 	const polls = new Map<string, number>()
-	const h = harness({
-		currentSession: () => current,
-		start: async (input) => {
-			seen.push({ op: "start", ...input })
-			return { started: true, runID: `run_${input.serverID}`, startedAt: 1000 }
+	const h = harness(
+		{
+			currentSession: () => current,
+			start: async (input) => {
+				seen.push({ op: "start", ...input })
+				return { started: true, runID: `run_${input.serverID}`, startedAt: 1000 }
+			},
+			poll: async (input) => {
+				seen.push({ op: "poll", ...input })
+				const count = (polls.get(input.serverID ?? "") ?? 0) + 1
+				polls.set(input.serverID ?? "", count)
+				if (input.serverID === "s1" && count === 1) return { state: "running", startedAt: 1000 }
+				return {
+					state: "done",
+					runID: `run_${input.serverID}`,
+					startedAt: 1000,
+					result: { ok: true, improved: input.serverID ?? "", helperSessionID: `helper_${input.serverID}` },
+				}
+			},
+			ack: async (input) => {
+				seen.push({ op: "ack", ...input })
+				return { acknowledged: true }
+			},
+			review: async (input) => {
+				seen.push({ op: "review", ...input })
+				return "discarded"
+			},
+			started: (session, at) => {
+				seen.push({
+					op: "started",
+					sessionID: session.id,
+					...(session.key ? { key: session.key } : {}),
+					...(session.serverID ? { serverID: session.serverID } : {}),
+				})
+				assert.ok(at > 0)
+			},
 		},
-		poll: async (input) => {
-			seen.push({ op: "poll", ...input })
-			const count = (polls.get(input.serverID ?? "") ?? 0) + 1
-			polls.set(input.serverID ?? "", count)
-			if (input.serverID === "s1" && count === 1) return { state: "running", startedAt: 1000 }
-			return {
-				state: "done",
-				runID: `run_${input.serverID}`,
-				startedAt: 1000,
-				result: { ok: true, improved: input.serverID ?? "", helperSessionID: `helper_${input.serverID}` },
-			}
-		},
-		ack: async (input) => {
-			seen.push({ op: "ack", ...input })
-			return { acknowledged: true }
-		},
-		review: async (input) => {
-			seen.push({ op: "review", ...input })
-			return "discarded"
-		},
-		started: (session, at) => {
-			seen.push({
-				op: "started",
-				sessionID: session.id,
-				...(session.key ? { key: session.key } : {}),
-				...(session.serverID ? { serverID: session.serverID } : {}),
-			})
-			assert.ok(at > 0)
-		},
-	})
+		{ autoNotify: false },
+	)
 
 	const first = h.flow.start("one")
 	await flush()
@@ -738,16 +784,19 @@ test("passes the server and key through every RPC target", async () => {
 test("a finished event that lands during start does not wait for the first interval", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] })
 	let polls = 0
-	const h = harness({
-		start: async () => {
-			h.flow.notify("ses_1")
-			return { started: true, runID: "run_1", startedAt: 1000 }
+	const h = harness(
+		{
+			start: async () => {
+				h.flow.notify("ses_1")
+				return { started: true, runID: "run_1", startedAt: 1000 }
+			},
+			poll: async () => {
+				polls++
+				return DONE
+			},
 		},
-		poll: async () => {
-			polls++
-			return DONE
-		},
-	})
+		{ autoNotify: false },
+	)
 
 	const run = h.flow.start("one")
 	await flush()
@@ -784,7 +833,7 @@ test("cancel and cleared carry the explicit session target", async () => {
 	const seen: string[] = []
 	const h = harness({
 		currentSession: () => current,
-		start: async () => ({ started: true }),
+		start: async () => ({ started: true, runID: "run_1", startedAt: 1000 }),
 		poll: async () => ({ state: "running", startedAt: 1000 }),
 		cancel: async (input) => {
 			seen.push(`cancel:${input.serverID}:${input.key}`)

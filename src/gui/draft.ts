@@ -1,4 +1,4 @@
-import type { FlowSession } from "../flow.ts"
+import type { FlowSession } from "../client/flow.ts"
 
 export const labelFor = (directory: string): string =>
 	directory.split(/[\\/]/).filter(Boolean).pop() ?? directory

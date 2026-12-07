@@ -1,18 +1,18 @@
 import { readFileSync, realpathSync } from "node:fs"
 import { resolve } from "node:path"
-import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
 import type { Context } from "@opencode/plugin/promise/plugin"
+import { failureMessage } from "../shared/failure.ts"
+import { oneLine } from "../shared/format.ts"
+import type { CancelResult, RunResult } from "../shared/rpc.ts"
 import {
 	DEFAULT_HELPER_CONFIG,
 	DEFAULT_TIMEOUT_MINUTES,
 	type HelperConfig,
 	type HelperModel,
 } from "./config.ts"
-import { failureMessage } from "./failure.ts"
-import { oneLine } from "./format.ts"
+import { HELPER_PERMISSIONS } from "./guard.ts"
 import { buildHelperTask, ParseError, parseMarkedPrompt, randomNonce } from "./prompt-protocol.ts"
-import type { CancelResult, RunResult } from "./rpc.ts"
-import { buildTranscript, type TranscriptMessage } from "./transcript.ts"
+import { assistantReply, buildTranscript, toTranscript } from "./transcript.ts"
 
 export const HELPER_TIMEOUT_MS = DEFAULT_TIMEOUT_MINUTES * 60 * 1000
 
@@ -57,39 +57,6 @@ export interface Runner {
 	rootOf(sessionID: string): string | undefined
 	dispose(): Promise<void>
 }
-
-// Default-deny: the helper may read within the project, nothing else. Global and agent rules run first, and the last
-// matching rule wins, so this closes external directories, MCP, skills, browser, todo and plugin tools too.
-// `grep` is safe only because the plugin's tool hook forces ripgrep to skip hidden files (`include = "!.*"`) and rejects
-// explicitly hidden paths; OpenCode's own grep runs with `--hidden` and would otherwise expose `.env*` and other dotfiles.
-const HELPER_PERMISSIONS = [
-	{ action: "*", resource: "*", effect: "deny" },
-	{ action: "read", resource: "*", effect: "allow" },
-	// Dotfile-anchored: OpenCode's wildcard `*` also matches `/`, so `*/.env*` covers nested and absolute paths while
-	// `.env*` covers root-relative ones. A file such as `src/app.env.ts` is not a dotfile and stays readable.
-	{ action: "read", resource: ".env*", effect: "deny" },
-	{ action: "read", resource: "*/.env*", effect: "deny" },
-	// Credential files are denied here too: these rules survive a plugin reload that drops the in-memory tool guard.
-	// Dotfile-anchored like the env rules, and `.git` configs are covered at any depth for linked worktrees.
-	{ action: "read", resource: ".npmrc", effect: "deny" },
-	{ action: "read", resource: "*/.npmrc", effect: "deny" },
-	{ action: "read", resource: ".netrc", effect: "deny" },
-	{ action: "read", resource: "*/.netrc", effect: "deny" },
-	{ action: "read", resource: ".pypirc", effect: "deny" },
-	{ action: "read", resource: "*/.pypirc", effect: "deny" },
-	{ action: "read", resource: ".git-credentials", effect: "deny" },
-	{ action: "read", resource: "*/.git-credentials", effect: "deny" },
-	{ action: "read", resource: ".git/config", effect: "deny" },
-	{ action: "read", resource: "*/.git/config", effect: "deny" },
-	{ action: "read", resource: ".git/*/config", effect: "deny" },
-	{ action: "read", resource: "*/.git/*/config", effect: "deny" },
-	// The explicit template allow runs last and keeps `.env.example` readable.
-	{ action: "read", resource: ".env.example", effect: "allow" },
-	{ action: "read", resource: "*/.env.example", effect: "allow" },
-	{ action: "grep", resource: "*", effect: "allow" },
-	{ action: "glob", resource: "*", effect: "allow" },
-	{ action: "list", resource: "*", effect: "allow" },
-] as const
 
 // The config loader is injected: setupPlugin passes the real file reader, while tests (and any embedding caller) stay
 // deterministic by defaulting to the built-in values.
@@ -296,83 +263,6 @@ async function deepen(
 		}
 		throw error
 	}
-}
-
-const FILES_PER_MESSAGE = 12
-
-function toTranscript(messages: readonly SessionMessageInfo[]): TranscriptMessage[] {
-	const candidates = (message: SessionMessageInfo): readonly string[] => {
-		if (message.type === "user") {
-			return (message.files ?? []).flatMap((file) => (file.source?.type === "uri" ? [file.source.uri] : []))
-		}
-		if (message.type === "assistant") return message.snapshot?.files ?? []
-		return []
-	}
-
-	// Newest wins: list each path only at the last message that mentions it, so a trimmed older message never hides a
-	// path that is still referenced later.
-	const lastMention = new Map<string, number>()
-	messages.forEach((message, index) => {
-		for (const path of candidates(message)) lastMention.set(path, index)
-	})
-
-	const filesAt = (message: SessionMessageInfo, index: number): readonly string[] | undefined => {
-		const files: string[] = []
-		const seen = new Set<string>()
-		for (const path of candidates(message)) {
-			if (lastMention.get(path) !== index || seen.has(path)) continue
-			seen.add(path)
-			files.push(path)
-			if (files.length === FILES_PER_MESSAGE) break
-		}
-		return files.length ? files : undefined
-	}
-
-	const transcript: TranscriptMessage[] = []
-	messages.forEach((message, index) => {
-		if (message.type === "user") {
-			const text = message.text.trim()
-			const files = filesAt(message, index)
-			if (!text && !files) return
-			transcript.push({ role: "user", text: message.text, ...(files ? { files } : {}) })
-		} else if (message.type === "assistant") {
-			const text = assistantText(message)
-			const files = filesAt(message, index)
-			if (!text && !files) return
-			transcript.push({ role: "assistant", text, ...(files ? { files } : {}) })
-		} else if (message.type === "compaction") {
-			if (message.status === "completed" && message.summary.trim()) {
-				transcript.push({ role: "compaction", text: message.summary })
-			}
-		}
-	})
-	return transcript
-}
-
-function assistantText(message: Extract<SessionMessageInfo, { type: "assistant" }>): string {
-	return message.content
-		.flatMap((part) => (part.type === "text" ? [part.text] : []))
-		.join("\n")
-		.trim()
-}
-
-interface AssistantReply {
-	readonly text: string
-	readonly finish: SessionMessageAssistant["finish"]
-}
-
-function assistantReply(messages: readonly SessionMessageInfo[]): AssistantReply {
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const message = messages[i]!
-		if (message.type !== "assistant") continue
-		if (message.error) {
-			const detail = (message.error as { message?: unknown }).message
-			throw new Error(`The helper's model call failed${typeof detail === "string" && detail ? `: ${detail}` : "."}`)
-		}
-		const text = assistantText(message)
-		if (text) return { text, finish: message.finish }
-	}
-	return { text: "", finish: undefined }
 }
 
 function abortReason(signal: AbortSignal): Error {

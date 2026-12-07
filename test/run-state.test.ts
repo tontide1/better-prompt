@@ -9,13 +9,12 @@ import {
 	emptyRuns,
 	finishRun,
 	finishTool,
-	parentForHelper,
 	resetRun,
 	sessionRun,
 	setRunHelper,
 	startSessionRun,
 	toolSummary,
-} from "../src/run-state.ts"
+} from "../src/client/run-state.ts"
 
 test("starts a run clean and scoped to the session", () => {
 	const state = emptyRun()
@@ -96,7 +95,7 @@ test("keeps separate runs keyed by parent session", () => {
 	assert.equal(sessionRun(runs, "ses_2")?.started, 200)
 })
 
-test("routes a helper back to the parent run that owns it", () => {
+test("sets the helper id on the parent run that owns it", () => {
 	const runs = emptyRuns()
 	startSessionRun(runs, "ses_1", 100)
 	startSessionRun(runs, "ses_2", 200)
@@ -104,14 +103,11 @@ test("routes a helper back to the parent run that owns it", () => {
 	assert.equal(setRunHelper(runs, "ses_1", "helper_1"), true)
 	assert.equal(setRunHelper(runs, "ses_2", "helper_2"), true)
 	assert.equal(setRunHelper(runs, "ses_missing", "helper_3"), false)
-
-	assert.equal(parentForHelper(runs, "helper_1"), "ses_1")
-	assert.equal(parentForHelper(runs, "helper_2"), "ses_2")
-	assert.equal(parentForHelper(runs, "helper_3"), undefined)
-	assert.equal(parentForHelper(runs, ""), undefined)
+	assert.equal(runs.ses_1?.helper, "helper_1")
+	assert.equal(runs.ses_2?.helper, "helper_2")
 
 	clearSessionRun(runs, "ses_1")
-	assert.equal(parentForHelper(runs, "helper_1"), undefined)
+	assert.equal(runs.ses_1, undefined)
 })
 
 test("summarizes the last tool and its outcome on one line", () => {

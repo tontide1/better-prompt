@@ -148,29 +148,40 @@ OpenCode does: `$OPENCODE_CONFIG_DIR` when set, otherwise `$XDG_CONFIG_HOME/open
 
 ```text
 index.ts, tui.tsx        entrypoints OpenCode loads (thin re-exports)
-src/plugin.ts            server plugin setup and RPC registration
-src/config.ts            better-prompt-config.json loading and validation
-src/tui.tsx              TUI footer, event wiring, review dialog
+src/server/plugin.ts     server plugin wiring, hooks and RPC registration
+src/server/guard.ts      helper permissions, path/glob guards and secret-file policy
+src/server/run-store.ts  running/stored run state and start/poll/ack/active/cancel transitions
+src/server/runner.ts     helper run lifecycle, timeout, abort, cleanup
+src/server/config.ts     better-prompt-config.json loading and validation
+src/server/prompt-protocol.ts fenced task and marked-prompt parser
+src/server/transcript.ts session messages to a budgeted transcript
+src/server/helper.md     helper instructions
+src/shared/rpc.ts        RPC schemas: start, poll, ack, active, cancel, events
+src/shared/failure.ts    one formatter for any thrown value
+src/shared/format.ts     path and tool labels
+src/shared/plugin-ready.ts retry while a location registers its plugins
+src/client/flow.ts       shared run/review/send orchestration
+src/client/rpc-transport.ts start/poll/ack/cancel/send over a resolved client
+src/client/session-key.ts server + session key composition and matching
+src/client/review-lifecycle.ts shared review dialog settle/send state machine
+src/client/review-coordinator.ts deferred reviews and the single-dialog queue
+src/client/review-queue.ts FIFO queue used by the review coordinator
+src/client/run-state.ts  footer state reducer and per-session run map
+src/tui/index.tsx        TUI plugin setup, flow wiring and commands
+src/tui/status.tsx       TUI footer status component
+src/tui/review.tsx       TUI review dialog component
 src/tui/home.ts          home-screen session creation decision
-src/gui.tsx              Desktop GUI: commands, composer pill, review wiring
+src/tui/rainbow.ts       TUI rainbow meter colors
+src/gui/index.tsx        Desktop GUI commands, composer pill and review wiring
+src/gui/styles.ts        Desktop dialog CSS and running icon
+src/gui/events.ts        multi-server event subscriptions and active-run bootstrap
 src/gui/review.tsx       Desktop review dialog
-src/gui/pill.ts          Desktop pill view data
 src/gui/draft.ts         Desktop draft-tab lookup for retrying a prompt
+src/gui/draft-toast.ts   Desktop draft-prompt retry toast
+src/gui/pill.ts          Desktop pill view data
 src/gui/toast.ts         Desktop deferred-review toast descriptions
-src/flow.ts              shared run/review/send orchestration
-src/review-coordinator.ts deferred reviews and the single-dialog queue
-src/runner.ts            helper run lifecycle, timeout, cleanup
-src/prompt-protocol.ts   fenced task and marked-prompt parser
-src/review-queue.ts      FIFO queue used by the review coordinator
-src/rpc.ts               RPC schemas: start, poll, ack, active, cancel, events
-src/transcript.ts        transcript budgeting
-src/format.ts            path and tool labels
-src/run-state.ts         footer state reducer and per-session run map
-src/rainbow.ts           TUI rainbow meter colors
-src/failure.ts           one formatter for any thrown value
-src/plugin-ready.ts      retry while a location registers its plugins
 vite.config.ts           builds dist/gui-experimental.cjs
-tsconfig.gui.json        DOM/Solid typecheck for the GUI part
+tsconfig.gui.json        DOM/Solid typecheck for GUI, client and shared code
 dist/                    generated GUI bundle (gitignored)
 test/                    node:test suites, one per module
 docs/review-2026-11-24.md   review findings, all fixed
@@ -179,7 +190,5 @@ docs/review-2026-11-24.md   review findings, all fixed
 ## Development
 
 ```sh
-npm test
-npm run typecheck
-npm run build
+npm run check   # typecheck + test + build
 ```

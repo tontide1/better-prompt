@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { buildTranscript } from "../src/transcript.ts"
+import { buildTranscript } from "../src/server/transcript.ts"
 
 test("keeps the newest transcript messages inside the budget", () => {
 	const messages = Array.from({ length: 20 }, (_, index) => ({

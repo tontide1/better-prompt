@@ -1,8 +1,15 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "jsxImportSource": "solid-js"
+    "jsxImportSource": "solid-js",
+    "types": [],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
   },
-  "include": ["src/gui.tsx", "src/gui/**/*.tsx", "src/**/*.ts"],
+  "include": [
+    "src/gui/**/*.ts",
+    "src/gui/**/*.tsx",
+    "src/shared/**/*.ts",
+    "src/client/**/*.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

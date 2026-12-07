@@ -1,5 +1,5 @@
-import { formatElapsed } from "../format.ts"
-import { elapsedSeconds, toolSummary, type RunState } from "../run-state.ts"
+import { formatElapsed } from "../shared/format.ts"
+import { elapsedSeconds, toolSummary, type RunState } from "../client/run-state.ts"
 
 // Pure view data for the composer pill, kept free of GUI imports so it typechecks in the TUI config and runs under
 // `node --test`. The host turns these rows into its popover.

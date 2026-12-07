@@ -1,4 +1,4 @@
-import { toolLabel } from "./format.ts"
+import { toolLabel } from "../shared/format.ts"
 
 export type ToolState = "running" | "ok" | "failed"
 
@@ -81,15 +81,6 @@ export function setRunHelper(runs: RunMap, sessionID: string, helperSessionID: s
 	if (!state) return false
 	state.helper = helperSessionID
 	return true
-}
-
-/** Tool events carry the helper session, so resolve it back to the parent run that owns it. */
-export function parentForHelper(runs: RunMap, helperSessionID: string): string | undefined {
-	if (!helperSessionID) return undefined
-	for (const [sessionID, state] of Object.entries(runs)) {
-		if (state.helper === helperSessionID) return sessionID
-	}
-	return undefined
 }
 
 /** Tracked tool entries kept for the footer and pill; older finished tools are dropped once this many remain. */

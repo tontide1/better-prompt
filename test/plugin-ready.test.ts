@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { PLUGIN_READY_ATTEMPTS, PLUGIN_READY_DELAY_MS, runWhenReady } from "../src/plugin-ready.ts"
+import { PLUGIN_READY_ATTEMPTS, PLUGIN_READY_DELAY_MS, runWhenReady } from "../src/shared/plugin-ready.ts"
 
 const MARKED: Awaited<ReturnType<typeof runWhenReady>> = { ok: true, improved: "Do it.", helperSessionID: "helper" }
 const unavailable = { type: "rpc.unavailable", message: "RPC is unavailable: better-prompt" }

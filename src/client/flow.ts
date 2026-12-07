@@ -1,5 +1,6 @@
-import { failureMessage } from "./failure.ts"
-import type { AckResult, CancelResult, PollResult, RunResult, StartResult } from "./rpc.ts"
+import { failureMessage } from "../shared/failure.ts"
+import type { AckResult, CancelResult, PollResult, RunResult, StartResult } from "../shared/rpc.ts"
+import { isKeyForSession, keyOfSession } from "./session-key.ts"
 
 export type FlowToastVariant = "info" | "success" | "warning" | "error"
 
@@ -100,7 +101,6 @@ export function createFlow(deps: FlowDeps): Flow {
 	const wakeEpoch = new Map<string, number>()
 	const wakeListeners = new Map<string, Set<() => void>>()
 
-	const keyOf = (session: FlowSession) => session.key ?? session.id
 	const targetOf = (session: FlowSession): FlowTarget => ({
 		sessionID: session.id,
 		...(session.key ? { key: session.key } : {}),
@@ -113,7 +113,7 @@ export function createFlow(deps: FlowDeps): Flow {
 	const watching = (sessionID: string) => {
 		if (wakeListeners.has(sessionID)) return true
 		for (const key of controllers.keys()) {
-			if (key === sessionID || key.endsWith(`\n${sessionID}`)) return true
+			if (isKeyForSession(key, sessionID)) return true
 		}
 		return false
 	}
@@ -262,7 +262,7 @@ export function createFlow(deps: FlowDeps): Flow {
 			deps.toast("error", prompt.trim() ? "/better-prompt needs an open session." : MISSING_PROMPT)
 			return
 		}
-		const key = keyOf(session)
+		const key = keyOfSession(session)
 		if (controllers.has(key)) {
 			deps.toast("warning", "/better-prompt is already running; /better-prompt-cancel stops it.")
 			return
@@ -283,12 +283,11 @@ export function createFlow(deps: FlowDeps): Flow {
 			const began = await deps.start({ ...target, prompt: trimmed }, { signal: controller.signal })
 			if (controller.signal.aborted) return
 			if (!began.started) {
-				deps.toast("warning", began.message ?? "/better-prompt is already running; /better-prompt-cancel stops it.")
+				deps.toast("warning", began.message)
 				return
 			}
-			// A start that already knows the run can skip the redundant t=0 poll and wait for the push or the interval.
-			const pushed = began.runID !== undefined && began.startedAt !== undefined
-			const found = await awaitResult(target, undefined, controller.signal, !pushed, epoch)
+			// The start already knows the run, so skip the redundant t=0 poll and wait for the push or the interval.
+			const found = await awaitResult(target, undefined, controller.signal, false, epoch)
 			if (controller.signal.aborted) return
 			if (!found) {
 				deps.toast("error", RESULT_GONE)
@@ -306,7 +305,7 @@ export function createFlow(deps: FlowDeps): Flow {
 	}
 
 	const adopt = async (session: FlowSession) => {
-		const key = keyOf(session)
+		const key = keyOfSession(session)
 		if (controllers.has(key) || adopting.has(key) || life.signal.aborted) return
 		const target = targetOf(session)
 		// The first poll has no run controller yet, but a cancel must still stop it before it can open a dialog for a
@@ -352,7 +351,7 @@ export function createFlow(deps: FlowDeps): Flow {
 	const cancel = async (session?: FlowSession) => {
 		const targetSession = session ?? deps.currentSession()
 		if (!targetSession) return
-		const key = keyOf(targetSession)
+		const key = keyOfSession(targetSession)
 		const local = controllers.get(key)
 		const adoption = adopting.get(key)
 		// An adoption probe is not a confirmed run: only a live controller or the server's answer may say one existed.

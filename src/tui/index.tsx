@@ -1,24 +1,24 @@
 import type { OpenCodeEvent } from "@opencode/client/promise"
 import { Plugin } from "@opencode/plugin/tui"
-import { createEffect, createMemo, createRoot, createSignal, onCleanup, Show } from "solid-js"
-import { BetterPromptRpc } from "./rpc.ts"
-import { failureMessage } from "./failure.ts"
-import { formatElapsed } from "./format.ts"
-import { createFlow, type FlowReviewInput, type FlowReviewOutcome } from "./flow.ts"
-import { createReviewCoordinator } from "./review-coordinator.ts"
-import { runWhenReady } from "./plugin-ready.ts"
-import { rainbowBlocks } from "./rainbow.ts"
-import { needsHomeSession } from "./tui/home.ts"
+import { createEffect, createRoot, createSignal, Show } from "solid-js"
+import { createRpcTransport } from "../client/rpc-transport.ts"
+import { createReviewCoordinator } from "../client/review-coordinator.ts"
+import { createReviewLifecycle } from "../client/review-lifecycle.ts"
+import { needsHomeSession } from "./home.ts"
 import {
 	clearSessionRun,
 	emptyRuns,
-	elapsedSeconds,
 	finishRun,
 	sessionRun,
 	startSessionRun,
 	type RunMap,
-	type RunState,
-} from "./run-state.ts"
+} from "../client/run-state.ts"
+import { createFlow, type FlowReviewInput, type FlowReviewOutcome } from "../client/flow.ts"
+import { failureMessage } from "../shared/failure.ts"
+import { runWhenReady } from "../shared/plugin-ready.ts"
+import { BetterPromptRpc } from "../shared/rpc.ts"
+import { Review } from "./review.tsx"
+import { Status } from "./status.tsx"
 
 // Plugin RPC events arrive on the same synced event bus; subscribing there survives an SSE reconnect, unlike an async
 // client subscription that dies with the connection.
@@ -62,14 +62,11 @@ export default Plugin.define({
 		// The flow then leaves the stored result for the next surface instead of acknowledging it.
 		const showReview = (input: FlowReviewInput) =>
 			new Promise<FlowReviewOutcome | null>((resolve) => {
-				let settled = false
-				let sending = false
+				const lifecycle = createReviewLifecycle(input.improved)
 				let open = false
-				let submitted = input.improved
 
-				const settle = (outcome: FlowReviewOutcome | null) => {
-					if (settled) return
-					settled = true
+				const finish = (outcome: FlowReviewOutcome | null) => {
+					if (!lifecycle.settle(outcome)) return
 					input.signal.removeEventListener("abort", onAbort)
 					resolve(outcome)
 					if (open) {
@@ -77,10 +74,10 @@ export default Plugin.define({
 						context.ui.dialog.clear()
 					}
 				}
-				const onAbort = () => settle(null)
+				const onAbort = () => finish(null)
 
 				const present = (text: string, error: string) => {
-					if (settled) return
+					if (lifecycle.settled) return
 					open = true
 					try {
 						context.ui.dialog.show(
@@ -90,56 +87,53 @@ export default Plugin.define({
 									initialError={error}
 									rows={() => rows()}
 									send={async (value) => {
-										sending = true
-										submitted = value
+										lifecycle.beginSend(value)
 										try {
 											await input.send(value)
 										} catch (cause) {
-											sending = false
-											if (settled) return
 											// A host close during the send must not discard the result. Reopen with the submitted
 											// text and the failure so the user can retry without the result being acknowledged.
-											if (!open) {
-												if (currentSessionID() === input.sessionID) {
-													present(submitted, failureMessage(cause))
-												} else {
-													// The user moved on before the send failed. Do not open Session A's dialog over
-													// Session B: toast the error and leave the result for when they return.
-													context.ui.toast.show({
-														title: "better-prompt",
-														message: failureMessage(cause),
-														variant: "error",
-														sessionID: input.sessionID,
-													})
-													settle(null)
-												}
+											const action = lifecycle.sendFailed()
+											if (lifecycle.settled) return
+											// An open dialog shows the failure itself; only a closed one needs this reopen.
+											if (action === "ignore") throw cause
+											if (currentSessionID() === input.sessionID) {
+												present(lifecycle.text, failureMessage(cause))
+											} else {
+												// The user moved on before the send failed. Do not open Session A's dialog over
+												// Session B: toast the error and leave the result for when they return.
+												context.ui.toast.show({
+													title: "better-prompt",
+													message: failureMessage(cause),
+													variant: "error",
+													sessionID: input.sessionID,
+												})
+												finish(null)
 											}
 											throw cause
 										}
-										sending = false
-										settle("sent")
+										lifecycle.endSend()
+										finish("sent")
 									}}
 								/>
 							),
 							() => {
 								open = false
-								if (settled) return
 								// A close while sending is not a decision: the send outcome decides, and a failure reopens.
-								if (sending) return
-								settle("discarded")
+								if (lifecycle.close() === "discard") finish("discarded")
 							},
 						)
 						// show() resets presentation options, so this has to run after it.
 						context.ui.dialog.set({ size: "large", centered: true })
 					} catch {
 						open = false
-						settle(null)
+						finish(null)
 					}
 				}
 
 				input.signal.addEventListener("abort", onAbort, { once: true })
 				if (input.signal.aborted) {
-					settle(null)
+					finish(null)
 					return
 				}
 				present(input.improved, "")
@@ -172,40 +166,13 @@ export default Plugin.define({
 			return coordinator.present(input.sessionID, input.signal, () => showReview(input))
 		}
 
+		const transport = createRpcTransport(() => context.client)
 		const flow = createFlow({
 			currentSession: () => {
 				const sessionID = currentSessionID()
 				return sessionID ? { id: sessionID } : undefined
 			},
-			start: (input, options) =>
-				runWhenReady(
-					() =>
-						context.client
-							.rpc(BetterPromptRpc)
-							.start({ sessionID: input.sessionID, prompt: input.prompt }, options),
-					options.signal,
-				),
-			poll: (input, options) =>
-				runWhenReady(
-					() => context.client.rpc(BetterPromptRpc).poll({ sessionID: input.sessionID }, options),
-					options.signal,
-				),
-			ack: (input, options) =>
-				runWhenReady(
-					() =>
-						context.client
-							.rpc(BetterPromptRpc)
-							.ack({ sessionID: input.sessionID, runID: input.runID }, options),
-					options.signal,
-				),
-			cancel: (input, options) =>
-				runWhenReady(
-					() => context.client.rpc(BetterPromptRpc).cancel({ sessionID: input.sessionID }, options),
-					options.signal,
-				),
-			send: async (input, options) => {
-				await context.client.session.prompt({ sessionID: input.sessionID, text: input.text }, options)
-			},
+			...transport,
 			review,
 			toast,
 			started: (session, at) => setState((draft) => startSessionRun(draft, session.id, at)),
@@ -341,107 +308,3 @@ export default Plugin.define({
 	},
 })
 
-function Status(props: { state: RunState }) {
-	const [now, setNow] = createSignal(Date.now())
-	const [frame, setFrame] = createSignal(0)
-	// Only animate while the helper is running; the effect's cleanup also stops both timers when it finishes.
-	createEffect(() => {
-		if (!props.state.active) return
-		// Setting the clock immediately avoids showing the previous run's value for up to a second after a switch.
-		setNow(Date.now())
-		const clockTimer = setInterval(() => setNow(Date.now()), 1000)
-		const rainbowTimer = setInterval(() => setFrame((value) => value + 1), 120)
-		onCleanup(() => {
-			clearInterval(clockTimer)
-			clearInterval(rainbowTimer)
-		})
-	})
-
-	const clock = () => formatElapsed(elapsedSeconds(props.state, now()))
-	const colors = createMemo(() => rainbowBlocks(frame()))
-
-	return (
-		<text>
-			better-prompt{" "}
-			{/* Static nodes with a reactive color: no span teardown every animation frame. Solid reads text-node colors
-			    from `style`, not from a direct `fg` prop. */}
-			<span style={{ fg: colors()[0] }}>▱</span>
-			<span style={{ fg: colors()[1] }}>▱</span>
-			<span style={{ fg: colors()[2] }}>▱</span>
-			{" · "}
-			{clock()}
-		</text>
-	)
-}
-
-function Review(props: {
-	text: string
-	rows: () => number
-	initialError?: string
-	send: (value: string) => Promise<void>
-}) {
-	const [error, setError] = createSignal(props.initialError ?? "")
-	const [sending, setSending] = createSignal(false)
-	let editor: { readonly plainText: string; focus(): void } | undefined
-	let live = true
-	onCleanup(() => {
-		live = false
-	})
-
-	const submit = async () => {
-		if (sending()) return
-		const value = editor?.plainText ?? props.text
-		if (!value.trim()) {
-			setError("Prompt is empty; add text or press Esc to discard.")
-			return
-		}
-		setSending(true)
-		try {
-			await props.send(value.trim())
-		} catch (cause) {
-			// A dialog reopened after a host close during the send owns the failure; this instance is already unmounted.
-			if (!live) return
-			// The dialog stays mounted with the edited buffer; only the failure is shown.
-			setError(failureMessage(cause))
-			setSending(false)
-			editor?.focus()
-		}
-	}
-
-	// The dialog panel takes its height from this box, so a bounded row count keeps its
-	// background tight around the border instead of stretching to the renderer.
-	const height = () => Math.max(8, Math.min(28, Math.floor(props.rows() * 0.7)))
-
-	return (
-		<box
-			width="100%"
-			height={height()}
-			padding={1}
-			border
-			borderStyle="rounded"
-			title="Improved prompt"
-			titleAlignment="center"
-			flexDirection="column"
-			gap={1}
-		>
-			<textarea
-				ref={(node) => {
-					editor = node
-				}}
-				flexGrow={1}
-				minHeight={0}
-				focused
-				initialValue={props.text}
-				onContentChange={() => {
-					if (error()) setError("")
-				}}
-				onSubmit={() => void submit()}
-				keyBindings={[
-					{ name: "return", action: "submit" },
-					{ name: "return", shift: true, action: "newline" },
-				]}
-			/>
-			<text>{error() || "Enter send · Shift+Enter newline · Esc discard"}</text>
-		</box>
-	)
-}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { RAINBOW, rainbowBlocks } from "../src/rainbow.ts"
+import { RAINBOW, rainbowBlocks } from "../src/tui/rainbow.ts"
 
 test("starts on the first three colors", () => {
 	assert.deepEqual(rainbowBlocks(0), [RAINBOW[0], RAINBOW[1], RAINBOW[2]])

@@ -1,6 +1,6 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js"
 import type { DialogHandle, Ui } from "@opencode/plugin/gui"
-import { failureMessage } from "../failure.ts"
+import { failureMessage } from "../shared/failure.ts"
 
 export function ReviewDialog(props: {
 	ui: Ui

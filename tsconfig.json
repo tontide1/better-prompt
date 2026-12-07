@@ -13,5 +13,5 @@
     "types": ["node"]
   },
   "include": ["index.ts", "tui.tsx", "vite.config.ts", "src/**/*.ts", "src/**/*.tsx", "test/**/*.ts"],
-  "exclude": ["src/gui.tsx", "src/gui/**/*.tsx"]
+  "exclude": ["src/gui/**/*.tsx"]
 }

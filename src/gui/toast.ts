@@ -1,3 +1,5 @@
+import { sessionKey } from "../client/session-key.ts"
+
 export interface DeferredReviewToast {
 	readonly sessionID: string
 	readonly sessionLabel?: string
@@ -8,7 +10,7 @@ export interface DeferredReviewToast {
 // descriptions. The short suffix keeps two reviews distinct without putting the raw session id or server in the toast.
 function shortKey(input: DeferredReviewToast): string {
 	let hash = 2166136261
-	const source = `${input.serverID ?? ""}\n${input.sessionID}`
+	const source = sessionKey(input.serverID, input.sessionID)
 	for (let index = 0; index < source.length; index++) {
 		hash ^= source.charCodeAt(index)
 		hash = Math.imul(hash, 16777619)

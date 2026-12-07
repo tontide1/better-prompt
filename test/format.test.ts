@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { oneLine, shortPath, toolLabel } from "../src/format.ts"
+import { oneLine, shortPath, toolLabel } from "../src/shared/format.ts"
 
 test("labels tools from their real input", () => {
 	assert.equal(toolLabel("grep", { pattern: "wasAborted=true" }), "grep wasAborted=true")

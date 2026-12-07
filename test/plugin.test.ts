@@ -6,9 +6,9 @@ import test from "node:test"
 import type { RpcHandlers } from "@opencode/plugin/promise/rpc"
 import type { SessionContext } from "@opencode/plugin/promise/session"
 import type { ToolHooks } from "@opencode/plugin/promise/tool"
-import { DEFAULT_HELPER_CONFIG } from "../src/config.ts"
-import plugin, { type PluginContext, setupPlugin } from "../src/plugin.ts"
-import { BetterPromptRpc } from "../src/rpc.ts"
+import { DEFAULT_HELPER_CONFIG } from "../src/server/config.ts"
+import plugin, { type PluginContext, setupPlugin } from "../src/server/plugin.ts"
+import { BetterPromptRpc } from "../src/shared/rpc.ts"
 
 const boot = (ctx: PluginContext) => setupPlugin(ctx, () => DEFAULT_HELPER_CONFIG)
 
@@ -240,7 +240,7 @@ async function waitForDone(h: Harness, sessionID = "ses_parent") {
 
 async function finishedRun(h: Harness, sessionID = "ses_parent", prompt = "deepen") {
 	const started = await h.rpcHandlers!.start({ sessionID, prompt }, h.callContext)
-	assert.equal(started.started, true)
+	assert.ok(started.started)
 	return waitForDone(h, sessionID)
 }
 
@@ -284,7 +284,7 @@ test("start returns before the helper finishes, and poll keeps the result until 
 	const cleanup = await boot(h.ctx)
 
 	const started = await h.rpcHandlers!.start({ sessionID: "ses_parent", prompt: "deepen" }, h.callContext)
-	assert.equal(started.started, true)
+	assert.ok(started.started)
 	assert.equal(typeof started.runID, "string")
 	assert.ok(started.startedAt! > 0)
 	const busy = await h.rpcHandlers!.start({ sessionID: "ses_parent", prompt: "deepen" }, h.callContext)
@@ -338,7 +338,7 @@ test("keeps a started run when the surface that requested it disconnects", async
 		...h.callContext,
 		signal: surface.signal,
 	})
-	assert.equal(started.started, true)
+	assert.ok(started.started)
 	// Closing the terminal aborts its request, but a detached run must continue on the server.
 	surface.abort()
 	release()
@@ -361,7 +361,7 @@ test("cancel leaves no result behind for a reloaded surface", async () => {
 	const cleanup = await boot(h.ctx)
 
 	const started = await h.rpcHandlers!.start({ sessionID: "ses_parent", prompt: "deepen" }, h.callContext)
-	assert.equal(started.started, true)
+	assert.ok(started.started)
 	assert.deepEqual(await h.rpcHandlers!.cancel({ sessionID: "ses_parent" }, h.callContext), { cancelled: true })
 	assert.deepEqual(await h.rpcHandlers!.poll({ sessionID: "ses_parent" }, h.callContext), { state: "gone" })
 	assert.deepEqual(h.emitted, [
@@ -377,7 +377,7 @@ test("active reports running runs and unacknowledged results, then forgets ackno
 	const cleanup = await boot(h.ctx)
 
 	const started = await h.rpcHandlers!.start({ sessionID: "ses_parent", prompt: "deepen" }, h.callContext)
-	assert.equal(started.started, true)
+	assert.ok(started.started)
 	assert.deepEqual(await h.rpcHandlers!.active({}, h.callContext), {
 		sessions: [
 			{ sessionID: "ses_parent", runID: started.runID, startedAt: started.startedAt, state: "running" },
@@ -413,7 +413,7 @@ test("cancel removes an active run from poll before the runner finishes cleanup"
 	const cleanup = await boot(h.ctx)
 
 	const started = await h.rpcHandlers!.start({ sessionID: "ses_parent", prompt: "deepen" }, h.callContext)
-	assert.equal(started.started, true)
+	assert.ok(started.started)
 	await entered.promise
 
 	const cancelling = h.rpcHandlers!.cancel({ sessionID: "ses_parent" }, h.callContext)

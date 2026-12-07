@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
-import { createRunner, HELPER_TIMEOUT_MS, type RunnerContext } from "../src/runner.ts"
+import { createRunner, HELPER_TIMEOUT_MS, type RunnerContext } from "../src/server/runner.ts"
 
 type SessionCreateInput = Parameters<RunnerContext["session"]["create"]>[0]
 type SessionInfo = Awaited<ReturnType<RunnerContext["session"]["get"]>>

@@ -31,12 +31,17 @@ const StartedEventSchema = portable(Schema.Struct({ sessionID: Schema.String, he
 // settles the stored result once the review is sent or discarded. `finished` wakes a waiting surface at once instead of
 // waiting for the next fallback poll, and `active` seeds that state after a window reload or a reconnect.
 const StartOutput = portable(
-	Schema.Struct({
-		started: Schema.Boolean,
-		runID: Schema.optional(Schema.String),
-		startedAt: Schema.optional(Schema.Number),
-		message: Schema.optional(Schema.String),
-	}),
+	Schema.Union([
+		Schema.Struct({
+			started: Schema.Literal(true),
+			runID: Schema.String,
+			startedAt: Schema.Number,
+		}),
+		Schema.Struct({
+			started: Schema.Literal(false),
+			message: Schema.String,
+		}),
+	]),
 )
 const PollInput = portable(Schema.Struct({ sessionID: Schema.String }))
 const PollOutput = portable(

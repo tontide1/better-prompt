@@ -8,13 +8,14 @@
 		".": "./index.ts",
 		"./tui": "./tui.tsx",
 		"./gui-experimental": "./dist/gui-experimental.cjs",
-		"./rpc": "./src/rpc.ts"
+		"./rpc": "./src/shared/rpc.ts"
 	},
 	"scripts": {
 		"build": "vite build",
 		"build:watch": "vite build --watch",
 		"test": "node --test test/*.test.ts",
-		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.gui.json"
+		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.gui.json",
+		"check": "npm run typecheck && npm test && npm run build"
 	},
 	"engines": {
 		"node": ">=22.18.0"

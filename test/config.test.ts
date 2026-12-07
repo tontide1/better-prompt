@@ -9,7 +9,7 @@ import {
 	helperConfigPath,
 	loadHelperConfig,
 	parseHelperConfig,
-} from "../src/config.ts"
+} from "../src/server/config.ts"
 
 test("resolves the config file from the OpenCode config directory", () => {
 	const home = "/home/user"

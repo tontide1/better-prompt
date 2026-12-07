@@ -1,5 +1,7 @@
 // No Node builtin import: the GUI bundle evaluates this module in the browser, where `process` may not exist. Reading
 // HOME/USERPROFILE at call time preserves TUI path shortening without pulling `node:os` into the bundle.
+declare const process: { readonly env: Readonly<Record<string, string | undefined>> } | undefined
+
 function homeDirectory(): string | undefined {
 	if (typeof process === "undefined") return undefined
 	return process.env.HOME || process.env.USERPROFILE || undefined

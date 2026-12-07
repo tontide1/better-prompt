@@ -99,6 +99,62 @@ test("runs the helper, reviews, and sends the edited prompt", async () => {
 	assert.deepEqual(h.toasts, [{ variant: "success", message: "Improved prompt sent.", kind: "outcome" }])
 })
 
+test("starts the explicit session instead of a different current session", async () => {
+	const target: FlowSession = { id: "ses_target", key: "s2\nses_target", serverID: "s2", label: "target" }
+	const seen: string[] = []
+	const h = harness({
+		currentSession: () => ({ id: "ses_current", key: "s1\nses_current", serverID: "s1" }),
+		start: async (input) => {
+			seen.push(`start:${input.serverID}:${input.key}:${input.sessionID}`)
+			return { started: true }
+		},
+		poll: async () => DONE,
+		review: async (input) => {
+			seen.push(`review:${input.serverID}:${input.key}:${input.sessionID}`)
+			await input.send("edited")
+			return "sent"
+		},
+		send: async (input) => {
+			seen.push(`send:${input.serverID}:${input.key}:${input.sessionID}`)
+		},
+		started: (session) => {
+			seen.push(`started:${session.serverID}:${session.key}:${session.id}`)
+		},
+	})
+
+	await h.flow.start("hello", target)
+
+	assert.deepEqual(seen, [
+		"started:s2:s2\nses_target:ses_target",
+		"start:s2:s2\nses_target:ses_target",
+		"review:s2:s2\nses_target:ses_target",
+		"send:s2:s2\nses_target:ses_target",
+	])
+})
+
+test("starts the explicit session when no session is current", async () => {
+	const target: FlowSession = { id: "ses_target", key: "s2\nses_target", serverID: "s2" }
+	const seen: string[] = []
+	const h = harness({
+		currentSession: () => undefined,
+		start: async (input) => {
+			seen.push(`start:${input.serverID}:${input.key}:${input.sessionID}`)
+			return { started: true }
+		},
+		poll: async () => ({ state: "gone" }),
+		started: (session) => {
+			seen.push(`started:${session.serverID}:${session.key}:${session.id}`)
+		},
+	})
+
+	await h.flow.start("hello", target)
+
+	assert.deepEqual(seen, [
+		"started:s2:s2\nses_target:ses_target",
+		"start:s2:s2\nses_target:ses_target",
+	])
+})
+
 test("rejects an empty prompt before calling the helper", async () => {
 	let ran = false
 	const h = harness({

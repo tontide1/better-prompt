@@ -11,6 +11,7 @@ import {
 	type FlowTarget,
 } from "./flow.ts"
 import { createReviewCoordinator } from "./review-coordinator.ts"
+import { labelFor, resolveDraftTab } from "./gui/draft.ts"
 import { runningPill } from "./gui/pill.ts"
 import { ReviewDialog } from "./gui/review.tsx"
 import { deferredReviewDescription } from "./gui/toast.ts"
@@ -112,9 +113,6 @@ const STYLE = `
 	font-size: 12px;
 }
 `
-
-const labelFor = (directory: string): string =>
-	directory.split(/[\\/]/).filter(Boolean).pop() ?? directory
 
 // The shell identifies a session by server and id, and `SessionRef.key` joins them. A bare id can collide when two
 // servers have sessions with the same id, so flow keys and status maps use this.
@@ -425,9 +423,15 @@ export default Plugin.define({
 		})
 
 		// A Desktop draft has no server session until its first message is sent, and a slash command does not create
-		// one. The host keeps the draft's directory private, so the flow cannot start there. Keep the prompt in the
-		// toast and let the user retry once the session exists.
-		const showDraftPrompt = (prompt: string, retried = false) => {
+		// one. The host keeps the draft's directory private, so the flow cannot start there. Keep the prompt and the
+		// tab's key in the toast: Retry must target the session that tab grew into, not whichever tab is open then.
+		const copyPrompt = (prompt: string) => {
+			void ctx.system.copy(prompt).then(
+				() => ctx.toast.show({ title: "Prompt copied.", variant: "success" }),
+				() => ctx.toast.show({ title: "Could not copy the prompt.", variant: "error" }),
+			)
+		}
+		const showDraftPrompt = (prompt: string, tabKey: string, retried = false) => {
 			ctx.toast.show({
 				title: "better-prompt",
 				description: retried
@@ -439,28 +443,30 @@ export default Plugin.define({
 					{
 						label: "Retry",
 						run: () => {
-							if (ctx.sessions.current()) {
-								void flow.start(prompt)
+							const target = resolveDraftTab(ctx.tabs.list(), tabKey)
+							if (target.state === "session") {
+								void flow.start(prompt, target.session)
 								return
 							}
-							const active = ctx.tabs.list().find((tab) => tab.active)
-							if (active && !active.session) {
+							if (target.state === "draft") {
 								// The host closes this toast once the action returns; show the next one after it.
-								setTimeout(() => showDraftPrompt(prompt, true), 0)
+								setTimeout(() => showDraftPrompt(prompt, tabKey, true), 0)
 								return
 							}
-							void flow.start(prompt)
+							// The host closes this toast once the action returns; show the next one after it.
+							setTimeout(() => {
+								ctx.toast.show({
+									title: "better-prompt",
+									description:
+										"That draft tab was closed. Open a session and run /better-prompt again, or copy the prompt.",
+									variant: "error",
+									persistent: true,
+									actions: [{ label: "Copy prompt", run: () => copyPrompt(prompt) }],
+								})
+							}, 0)
 						},
 					},
-					{
-						label: "Copy prompt",
-						run: () => {
-							void ctx.system.copy(prompt).then(
-								() => ctx.toast.show({ title: "Prompt copied.", variant: "success" }),
-								() => ctx.toast.show({ title: "Could not copy the prompt.", variant: "error" }),
-							)
-						},
-					},
+					{ label: "Copy prompt", run: () => copyPrompt(prompt) },
 				],
 			})
 		}
@@ -611,7 +617,7 @@ export default Plugin.define({
 					if (!ctx.sessions.current()) {
 						const active = ctx.tabs.list().find((tab) => tab.active)
 						if (active && !active.session && prompt.trim()) {
-							showDraftPrompt(prompt)
+							showDraftPrompt(prompt, active.key)
 							return
 						}
 					}

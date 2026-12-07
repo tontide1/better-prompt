@@ -61,7 +61,8 @@ export interface FlowDeps {
 }
 
 export interface Flow {
-	start(prompt: string): Promise<void>
+	/** Starts on the explicit session when given, otherwise on the current session. */
+	start(prompt: string, session?: FlowSession): Promise<void>
 	/** Picks up a run or a finished result left behind by a closed window or an earlier process. */
 	adopt(session: FlowSession): Promise<void>
 	/** Cancels the current session, or the explicit session a composer pill belongs to. */
@@ -238,8 +239,8 @@ export function createFlow(deps: FlowDeps): Flow {
 		await ack(session, found.runID)
 	}
 
-	const start = async (prompt: string) => {
-		const session = deps.currentSession()
+	const start = async (prompt: string, explicit?: FlowSession) => {
+		const session = explicit ?? deps.currentSession()
 		if (!session) {
 			deps.toast("error", prompt.trim() ? "/better-prompt needs an open session." : MISSING_PROMPT)
 			return

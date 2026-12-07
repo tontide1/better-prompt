@@ -108,7 +108,23 @@ export function createFlow(deps: FlowDeps): Flow {
 	})
 	const epochOf = (sessionID: string) => wakeEpoch.get(sessionID) ?? 0
 
+	// A pushed event can name a session this flow never watches (another server, an old window). Recording an epoch for
+	// it would grow the map forever, so only wake a pending listener or a live controller for that session id.
+	const watching = (sessionID: string) => {
+		if (wakeListeners.has(sessionID)) return true
+		for (const key of controllers.keys()) {
+			if (key === sessionID || key.endsWith(`\n${sessionID}`)) return true
+		}
+		return false
+	}
+
+	const dropWakeEpoch = (sessionID: string) => {
+		if (watching(sessionID)) return
+		wakeEpoch.delete(sessionID)
+	}
+
 	const notify = (sessionID: string) => {
+		if (!watching(sessionID)) return
 		wakeEpoch.set(sessionID, epochOf(sessionID) + 1)
 		const listeners = wakeListeners.get(sessionID)
 		if (!listeners) return
@@ -240,6 +256,7 @@ export function createFlow(deps: FlowDeps): Flow {
 	}
 
 	const start = async (prompt: string, explicit?: FlowSession) => {
+		if (life.signal.aborted) return
 		const session = explicit ?? deps.currentSession()
 		if (!session) {
 			deps.toast("error", prompt.trim() ? "/better-prompt needs an open session." : MISSING_PROMPT)
@@ -283,6 +300,7 @@ export function createFlow(deps: FlowDeps): Flow {
 			deps.toast("error", `better-prompt failed: ${failureMessage(error)}`)
 		} finally {
 			if (controllers.get(key) === controller) controllers.delete(key)
+			dropWakeEpoch(session.id)
 			deps.cleared(session)
 		}
 	}
@@ -316,6 +334,7 @@ export function createFlow(deps: FlowDeps): Flow {
 				await settle(session, found, controller)
 			} finally {
 				if (controllers.get(key) === controller) controllers.delete(key)
+				dropWakeEpoch(session.id)
 				deps.cleared(session)
 			}
 		} catch (error) {

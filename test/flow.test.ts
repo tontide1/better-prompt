@@ -329,6 +329,37 @@ test("dispose aborts an in-flight run", async () => {
 	assert.deepEqual(h.acks, [])
 })
 
+test("a start after dispose is a no-op", async () => {
+	let starts = 0
+	let polls = 0
+	let reads = 0
+	const h = harness({
+		currentSession: () => {
+			reads++
+			return { id: "ses_1" }
+		},
+		start: async () => {
+			starts++
+			return { started: true }
+		},
+		poll: async () => {
+			polls++
+			return DONE
+		},
+	})
+
+	h.flow.dispose()
+	await h.flow.start("x", { id: "ses_1" })
+	// Without the guard, resolving the default session would still reach the helper.
+	await h.flow.start("x")
+
+	assert.equal(starts, 0)
+	assert.equal(polls, 0)
+	assert.equal(reads, 0)
+	assert.deepEqual(h.calls.started, [])
+	assert.deepEqual(h.toasts, [])
+})
+
 test("adopts a stored result after the surface reopens", async () => {
 	const sent: Array<{ sessionID: string; text: string }> = []
 	const h = harness({

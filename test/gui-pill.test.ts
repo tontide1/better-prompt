@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { beginTool, callTool, emptyRun, finishTool } from "../src/run-state.ts"
-import { formatElapsed, runningPill } from "../src/gui/pill.ts"
+import { formatElapsed } from "../src/format.ts"
+import { runningPill } from "../src/gui/pill.ts"
 
 test("formats the elapsed clock compactly", () => {
 	assert.equal(formatElapsed(9), "9s")

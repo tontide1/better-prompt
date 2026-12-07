@@ -9,6 +9,10 @@ export function oneLine(value: string): string {
 	return value.replace(/[\s\x00-\x1f\x7f]+/g, " ").trim()
 }
 
+export function formatElapsed(seconds: number): string {
+	return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
+}
+
 export function shortPath(path: string, projectDir?: string, home = homeDirectory()): string {
 	if (projectDir) {
 		const prefix = projectDir.endsWith("/") ? projectDir : `${projectDir}/`

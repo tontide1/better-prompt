@@ -1,31 +1,27 @@
 import type { OpenCodeEvent } from "@opencode/client/promise"
 import { Plugin } from "@opencode/plugin/tui"
-import { createEffect, createRoot, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createRoot, createSignal, onCleanup, Show } from "solid-js"
 import { BetterPromptRpc } from "./rpc.ts"
 import { failureMessage } from "./failure.ts"
+import { formatElapsed } from "./format.ts"
 import { createFlow, type FlowReviewInput, type FlowReviewOutcome } from "./flow.ts"
 import { createReviewCoordinator } from "./review-coordinator.ts"
 import { runWhenReady } from "./plugin-ready.ts"
 import { rainbowBlocks } from "./rainbow.ts"
 import { needsHomeSession } from "./tui/home.ts"
 import {
-	beginTool,
-	callTool,
 	clearSessionRun,
 	emptyRuns,
 	elapsedSeconds,
 	finishRun,
-	finishTool,
-	parentForHelper,
 	sessionRun,
-	setRunHelper,
 	startSessionRun,
 	type RunMap,
 	type RunState,
 } from "./run-state.ts"
 
-// Plugin RPC events arrive on the same synced event bus as tool events; subscribing there survives an SSE reconnect,
-// unlike an async client subscription that dies with the connection.
+// Plugin RPC events arrive on the same synced event bus; subscribing there survives an SSE reconnect, unlike an async
+// client subscription that dies with the connection.
 type RpcEvent = Extract<OpenCodeEvent, { type: `rpc.${string}` }>
 
 export default Plugin.define({
@@ -48,43 +44,7 @@ export default Plugin.define({
 		const toast = (variant: "info" | "success" | "warning" | "error", message: string) =>
 			context.ui.toast.show({ title: "better-prompt", message, variant })
 
-		const updateRun = (helperSessionID: string, update: (run: RunState) => void) => {
-			const sessionID = parentForHelper(state, helperSessionID)
-			if (!sessionID) return
-			setState((draft) => {
-				const run = draft[sessionID]
-				if (run) update(run)
-			})
-		}
-
-		const offs = [
-			context.data.on("session.tool.input.started", (event) => {
-				updateRun(event.data.sessionID, (run) => beginTool(run, { id: event.data.id, name: event.data.name }))
-			}),
-			context.data.on("session.tool.called", (event) => {
-				updateRun(event.data.sessionID, (run) =>
-					callTool(run, { id: event.data.id, input: event.data.input }, projectDir()),
-				)
-			}),
-			context.data.on("session.tool.success", (event) => {
-				updateRun(event.data.sessionID, (run) => finishTool(run, event.data.id, "ok"))
-			}),
-			context.data.on("session.tool.failed", (event) => {
-				updateRun(event.data.sessionID, (run) => finishTool(run, event.data.id, "failed"))
-			}),
-		]
-
-		// Subscribed once for the plugin lifetime: subscribing at `start()` time races the event the server emits first.
-		offs.push(
-			context.data.on("rpc.better-prompt.started", (event: RpcEvent) => {
-				const sessionID = event.data.sessionID
-				const helperSessionID = event.data.helperSessionID
-				if (typeof sessionID !== "string" || typeof helperSessionID !== "string") return
-				setState((draft) => {
-					setRunHelper(draft, sessionID, helperSessionID)
-				})
-			}),
-		)
+		const offs: Array<() => void> = []
 
 		const currentSessionID = () => {
 			const route = context.ui.router.current()
@@ -259,6 +219,8 @@ export default Plugin.define({
 
 		// The TUI home screen has a directory but no session until its first message. A slash command runs before that
 		// message, so create the session here and run the flow on it. Inside a session the routed one is used.
+		// Aborted on dispose: cancels the home-session create and the setup probe so neither outlives the surface.
+		const boot = new AbortController()
 		let creatingHomeSession = false
 		const start = async (prompt: string) => {
 			if (!needsHomeSession(context.ui.router.current(), prompt)) return flow.start(prompt)
@@ -269,21 +231,28 @@ export default Plugin.define({
 			creatingHomeSession = true
 			try {
 				const model = context.ui.model.current()
-				const created = await context.client.session.create({
-					location: { directory: projectDir() },
-					...(model
-						? {
-								model: {
-									id: model.modelID,
-									providerID: model.providerID,
-									...(model.variant ? { variant: model.variant } : {}),
-								},
-							}
-						: {}),
-				})
+				const created = await context.client.session.create(
+					{
+						location: { directory: projectDir() },
+						...(model
+							? {
+									model: {
+										id: model.modelID,
+										providerID: model.providerID,
+										...(model.variant ? { variant: model.variant } : {}),
+									},
+								}
+							: {}),
+					},
+					{ signal: boot.signal },
+				)
+				// Disposing the plugin aborts the create; do not navigate or start a flow that no surface will show.
+				if (boot.signal.aborted) return
 				context.ui.router.navigate({ type: "session", sessionID: created.id })
 				await flow.start(prompt, { id: created.id })
 			} catch (error) {
+				// The create is aborted on dispose; that is not a user-facing failure.
+				if (boot.signal.aborted) return
 				toast("error", failureMessage(error))
 			} finally {
 				creatingHomeSession = false
@@ -291,7 +260,7 @@ export default Plugin.define({
 		}
 
 		// Pushed completion wakes the fallback wait at once; the adaptive poll still covers a missed or reconnected event.
-		// Subscribed once for the plugin lifetime, like `started`.
+		// Subscribed once for the plugin lifetime.
 		offs.push(
 			context.data.on("rpc.better-prompt.finished", (event: RpcEvent) => {
 				const sessionID = event.data.sessionID
@@ -314,7 +283,6 @@ export default Plugin.define({
 
 		// Runs the server already knows (started from another surface or before a reload) are adopted once at setup.
 		// This does not block setup; a failed probe is quiet because the per-route adopt still covers later runs.
-		const boot = new AbortController()
 		void runWhenReady(() => context.client.rpc(BetterPromptRpc).active({}, { signal: boot.signal }), boot.signal)
 			.then((active) => {
 				if (boot.signal.aborted) return
@@ -389,11 +357,8 @@ function Status(props: { state: RunState }) {
 		})
 	})
 
-	const clock = () => {
-		const seconds = elapsedSeconds(props.state, now())
-		return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
-	}
-	const colors = () => rainbowBlocks(frame())
+	const clock = () => formatElapsed(elapsedSeconds(props.state, now()))
+	const colors = createMemo(() => rainbowBlocks(frame()))
 
 	return (
 		<text>
@@ -432,7 +397,7 @@ function Review(props: {
 		}
 		setSending(true)
 		try {
-			await props.send(value)
+			await props.send(value.trim())
 		} catch (cause) {
 			// A dialog reopened after a host close during the send owns the failure; this instance is already unmounted.
 			if (!live) return

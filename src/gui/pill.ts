@@ -1,3 +1,4 @@
+import { formatElapsed } from "../format.ts"
 import { elapsedSeconds, toolSummary, type RunState } from "../run-state.ts"
 
 // Pure view data for the composer pill, kept free of GUI imports so it typechecks in the TUI config and runs under
@@ -20,10 +21,6 @@ export interface PillView {
 	readonly label: string
 	readonly title?: string
 	readonly rows?: readonly PillRow[]
-}
-
-export function formatElapsed(seconds: number): string {
-	return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
 }
 
 export function runningPill(run: RunState, now: number, cancel: () => void): PillView {

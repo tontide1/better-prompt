@@ -5,15 +5,18 @@ export interface DeferredReviewToast {
 }
 
 // A deferred review's toast is the only entry point to that review, and the host deduplicates toasts with equal
-// descriptions. Two servers can share a bare session id and a directory label, so the description includes the server
-// when the shell knows it.
-export function deferredReviewDescription(input: DeferredReviewToast): string {
-	if (input.sessionLabel) {
-		return input.serverID
-			? `For ${input.sessionLabel} (${input.sessionID} on ${input.serverID}).`
-			: `For ${input.sessionLabel} (${input.sessionID}).`
+// descriptions. The short suffix keeps two reviews distinct without putting the raw session id or server in the toast.
+function shortKey(input: DeferredReviewToast): string {
+	let hash = 2166136261
+	const source = `${input.serverID ?? ""}\n${input.sessionID}`
+	for (let index = 0; index < source.length; index++) {
+		hash ^= source.charCodeAt(index)
+		hash = Math.imul(hash, 16777619)
 	}
-	return input.serverID
-		? `For session ${input.sessionID} on ${input.serverID}.`
-		: `For session ${input.sessionID}.`
+	return (hash >>> 0).toString(36).padStart(4, "0").slice(0, 4)
+}
+
+export function deferredReviewDescription(input: DeferredReviewToast): string {
+	const label = input.sessionLabel ? `For ${input.sessionLabel}` : "For session"
+	return `${label} · ${shortKey(input)}.`
 }

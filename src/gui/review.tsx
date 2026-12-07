@@ -6,7 +6,6 @@ export function ReviewDialog(props: {
 	ui: Ui
 	dialog: DialogHandle
 	text: string
-	description: string
 	initialError?: string
 	copy: (text: string) => Promise<void>
 	onSend: (text: string) => Promise<void>
@@ -82,21 +81,27 @@ export function ReviewDialog(props: {
 	return (
 		<props.ui.Dialog
 			title="Improved prompt"
-			description={props.description}
-			size="x-large"
+			size="large"
 			footer={
 				<div class="better-prompt-actions">
-					<props.ui.Button variant="ghost" onClick={discard} disabled={sending()}>
-						Discard
-					</props.ui.Button>
-					<props.ui.Button
-						variant="contrast"
-						busy={sending()}
-						disabled={!value().trim()}
-						onClick={() => void send()}
-					>
-						Send
-					</props.ui.Button>
+					<span class="better-prompt-hint">
+						{preview()
+							? "Preview · Esc discards"
+							: "Enter sends · Shift+Enter new line · Esc discards"}
+					</span>
+					<div class="better-prompt-buttons">
+						<props.ui.Button variant="ghost" onClick={discard} disabled={sending()}>
+							Discard
+						</props.ui.Button>
+						<props.ui.Button
+							variant="contrast"
+							busy={sending()}
+							disabled={!value().trim()}
+							onClick={() => void send()}
+						>
+							Send
+						</props.ui.Button>
+					</div>
 				</div>
 			}
 		>
@@ -157,11 +162,6 @@ export function ReviewDialog(props: {
 						{error()}
 					</p>
 				</Show>
-				<p class="better-prompt-hint">
-					{preview()
-						? "Preview · switch to Edit to change the prompt · Esc discards"
-						: "Enter sends · Shift+Enter adds a new line · Esc discards"}
-				</p>
 			</div>
 		</props.ui.Dialog>
 	)

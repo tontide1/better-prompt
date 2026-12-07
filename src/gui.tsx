@@ -98,9 +98,14 @@ const STYLE = `
 }
 .better-prompt-actions {
 	display: flex;
-	gap: 8px;
-	justify-content: flex-end;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
 	width: 100%;
+}
+.better-prompt-buttons {
+	display: flex;
+	gap: 8px;
 }
 .better-prompt-hint {
 	margin: 0;
@@ -183,9 +188,6 @@ export default Plugin.define({
 		const showReview = (input: FlowReviewInput) =>
 			new Promise<FlowReviewOutcome | null>((resolve) => {
 				const key = keyOfTarget(input)
-				const description = input.sessionLabel
-					? `For ${input.sessionLabel}. Review before sending.`
-					: "Review the improved prompt before sending."
 				let settled = false
 				let sending = false
 				let closedWhileSending = false
@@ -216,7 +218,6 @@ export default Plugin.define({
 									ui={ctx.ui}
 									dialog={dialog}
 									text={text}
-									description={description}
 									initialError={error}
 									copy={(value) => ctx.system.copy(value)}
 									onSend={async (value) => {
@@ -303,8 +304,8 @@ export default Plugin.define({
 				// the entry point. Review only opens the tab; the coordinator's focus call on arrival shows the dialog.
 				const toast = ctx.toast.show({
 					title: "Improved prompt ready",
-					// The host deduplicates equal toasts. The description names the server with the session so two
-					// background sessions never replace each other's entry point.
+					// The host deduplicates equal toasts. The short suffix keeps two background sessions from replacing
+					// each other's entry point without showing the raw session id or server.
 					description: deferredReviewDescription(input),
 					persistent: true,
 					actions: [

@@ -19,7 +19,8 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; r
 
 - The helper runs in its own background session on the current session's agent and model (or the model set in the
   config file), in the same directory.
-- It gets `read`, `glob` and `grep` (`read` opens a file or lists a directory): the session starts from default-deny, so
+- It gets `read`, `glob` and `grep` (plus `list` where that tool exists; `read` opens a file or lists a directory): the
+  session starts from default-deny, so
   edits, shell, subagents, questions, web fetch/search, Code Mode, MCP, skills, browser, todo and direct
   external-directory access are all blocked, and direct reads of `.env*` (including `.envrc` and variants such as
   `.env-prod` or `.env_local`, except `.env.example`) are denied. Repo-local credential files (`.npmrc`, `.netrc`,
@@ -122,7 +123,8 @@ OpenCode does: `$OPENCODE_CONFIG_DIR` when set, otherwise `$XDG_CONFIG_HOME/open
 - No session rewind: the rewrite is sent as a new request, the conversation is not rolled back.
 - One run per session at a time. Different sessions may run concurrently.
 - The helper is a temporary top-level session fed a capped transcript, not a fork of your session, so it does not reuse
-  your prompt cache. It is removed when the run finishes.
+  your prompt cache. It is removed when the run finishes, unless the reply cannot be parsed, in which case it is kept so
+  you can read it.
 
 ## Notes
 
@@ -179,7 +181,7 @@ src/gui/toast.ts         Desktop deferred-review toast descriptions
 vite.config.ts           builds dist/gui-experimental.cjs
 tsconfig.gui.json        DOM/Solid typecheck for GUI, client and shared code
 dist/                    generated GUI bundle (gitignored)
-test/                    node:test suites, one per module
+test/                    node:test suites
 docs/ARCHITECTURE.md     runtime shape, run lifecycle, state transitions, fallbacks
 docs/SECURITY.md         security model, implemented controls, residual risks
 ```

@@ -10,8 +10,8 @@ Principles, each enforced in code:
   (`src/server/run-store.ts`).
 - **Review before send.** A result reaches the session only through the review dialog
   (`src/client/flow.ts`).
-- **Read-only helper.** Default-deny permissions with `read`, `glob`, `grep`
-  (`src/server/guard.ts`).
+- **Read-only helper.** Default-deny permissions with `read`, `glob`, `grep`, plus `list` where the
+  tool exists (`src/server/guard.ts`).
 - **One run per session,** concurrent across sessions.
 
 ## Shape
@@ -96,7 +96,7 @@ and residual risks live in [`SECURITY.md`](SECURITY.md).
   0.5, 1, 2, 4, 15 s, warn once after three, keep retrying.
 - `ParseError` keeps the helper session so the reply can be read; an empty reply removes it; a failed
   removal returns the result with `cleanupWarning` and keeps the guard until unload.
-- `dispose` aborts every run, clears state and refuses new runs.
+- `dispose` aborts every run, clears the runner's helper map and refuses new runs.
 
 ## Extending
 

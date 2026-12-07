@@ -28,12 +28,8 @@ Individual steps: `npm run typecheck`, `npm test`, `npm run build`. Node `>=22.1
 
 ## Conventions
 
-- Tabs; strict TypeScript; no `any`.
-- `NodeNext` with `allowImportingTsExtensions`: relative imports carry `.ts`/`.tsx`.
-- `erasableSyntaxOnly`: no enums, namespaces or parameter properties.
-- One test file per module: `src/server/run-store.ts` -> `test/run-store.test.ts`.
-- Two tsconfigs (node/opentui and DOM/Solid). `src/shared/` and `src/client/` must pass both.
-- Conventional Commits, lowercase imperative subject.
+Tabs, strict TypeScript, explicit `.ts`/`.tsx` imports, one test file per module, the two-tsconfig
+split, and Conventional Commits: see [`CONTRIBUTING.md#conventions`](CONTRIBUTING.md#conventions).
 
 ## Constraints
 

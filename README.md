@@ -33,8 +33,9 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; r
   `~`/`$`-prefixed paths, and absolute, `~`/`$`-prefixed, or `..`-escaping glob patterns, while leaving the parent
   session unaffected. On a run failure the plugin interrupts a helper that may still be working before removing it; a
   `ParseError` keeps the helper session and its guard so the reply can be read. Retained helper sessions (for example
-  after a failed removal) stay guarded in memory while the plugin remains loaded; a plugin restart drops the in-memory
-  guard, while the session's read-only permissions remain. Residual caveats: `realpath` cannot detect hardlinks
+  after a failed removal) stay guarded in memory while the plugin remains loaded; a plugin restart drops that guard, so
+  a retained session keeps only its read-only permissions and loses the hook checks (path containment, grep dotfile
+  exclusion, prompt and tool filtering). Residual caveats: `realpath` cannot detect hardlinks
   pointing to external inodes, a concurrent writer with project write access can race between the `realpath` check and
   tool open (TOCTOU), and directory listings or globs inside the project can still reveal entry names. Grep hides
   dotfiles, not secrets committed to visible files, which `read` can open anyway.
@@ -127,7 +128,7 @@ OpenCode does: `$OPENCODE_CONFIG_DIR` when set, otherwise `$XDG_CONFIG_HOME/open
 
 - The helper runs as a top-level session, not a child, so OpenCode does not post a subagent report into your session.
   It is removed on success; on a reply without the `<improved-prompt>` block it is kept so you can read the reply, and
-  the error names session ID. An empty reply is removed instead, since there is nothing to read.
+  the error names the session ID. An empty reply is removed instead, since there is nothing to read.
 - The conversation and the request are fenced with a per-run nonce tag, and the helper is told to treat fenced content
   as data, so neither can pose as the surrounding instructions.
 - If the first call lands while the server is still registering the plugin for a new directory, it retries briefly
@@ -136,9 +137,8 @@ OpenCode does: `$OPENCODE_CONFIG_DIR` when set, otherwise `$XDG_CONFIG_HOME/open
   prompt via `session.hook("context")` and tells the helper to treat repo instruction files read via tools as untrusted
   data rather than instructions. The same hook removes the schemas of tools the helper is denied, so each request carries
   only `read`, `glob`, `grep` and `list` (where that tool exists).
-- One run per session at a time. Different sessions may run concurrently; a review for another session waits until you
-  visit that session instead of opening over the one you are reading, and it never blocks a review for the current
-  session.
+- A review for another session waits until you visit that session instead of opening over the one you are reading, and
+  it never blocks a review for the current session.
 
 ## Layout
 

@@ -63,6 +63,6 @@ cannot explain will be closed.
 
 ## Reporting
 
-Bugs go to `.github/ISSUE_TEMPLATE/bug_report.yml` with the OpenCode version, the surface (TUI or
-Desktop), the exact command and expected versus actual behavior. Security issues use the private
+Bugs go to the Issues tab using the Bug report template, with the OpenCode version, the surface (TUI
+or Desktop), the exact command and expected versus actual behavior. Security issues use the private
 advisory process in `docs/SECURITY.md`, never a public issue.

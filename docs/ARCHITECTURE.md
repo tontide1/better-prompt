@@ -72,7 +72,8 @@ awaiting the runner, so a run settling mid-cancel cannot store a result.
 `src/client/review-coordinator.ts` shows one dialog at a time. Reviews for the current session queue
 FIFO (`review-queue.ts`); reviews for other sessions are deferred so they never block the session
 being read, and `focus(key)` opens them when that session is visited. Each surface advertises
-deferred reviews itself: a TUI toast, or a Desktop notification plus toast with Review/Discard.
+deferred reviews itself: an attention notification, plus a background toast that names the session;
+Desktop adds Review/Discard.
 
 ## Security hooks
 
@@ -89,7 +90,7 @@ and residual risks live in [`SECURITY.md`](SECURITY.md).
 
 ## Fallbacks
 
-- `rpc.unavailable` while a directory registers: 6 retries, 250 ms apart
+- `rpc.unavailable` while a directory registers: up to 6 attempts, 250 ms apart
   (`src/shared/plugin-ready.ts`).
 - Result wait: pushed `finished` event first; poll at 1, 3, 6, 12, 15 s. Transient failures back off
   0.5, 1, 2, 4, 15 s, warn once after three, keep retrying.

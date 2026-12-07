@@ -27,4 +27,6 @@ Third-party notices
 This project is a port of pi-better (https://github.com/nicobailon/pi-better),
 MIT License, Copyright (c) 2026 Nico Bailon.
 
-The upstream MIT License terms apply to the ported material in this repository.
+The upstream MIT License terms apply to the ported material in this repository, including
+`src/server/helper.md`, which adapts the upstream helper prompt (itself built on Felix Rieseberg's
+"Depth" prompt).

@@ -48,5 +48,3 @@ body:
       description: Optional.
       options:
         - label: I am willing to open a pull request for this change.
-    validations:
-      required: false

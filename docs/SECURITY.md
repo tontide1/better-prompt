@@ -45,8 +45,9 @@ Out of scope: OpenCode itself, the model provider, and the repository the helper
 - **Prompt hardening.** Conversation and request are nonce-fenced; instruction parts are stripped
   from the system prompt; denied tool schemas are removed; repository instruction files are treated
   as data.
-- **Cleanup.** Helper removed after a run, interrupted before removal on failure, and kept only on
-  `ParseError` so the reply can be read.
+- **Cleanup.** Helper removed after a run and interrupted before removal on failure. Kept on
+  `ParseError` so the reply can be read; a failed removal also leaves the session and its in-memory
+  guard entry behind until unload.
 
 ## Residual risks
 
@@ -54,8 +55,10 @@ Out of scope: OpenCode itself, the model provider, and the repository the helper
 - **TOCTOU:** a writer can swap a path between the realpath check and the open.
 - **Names leak:** directory listings and globs reveal entry names.
 - **Visible secrets:** a secret in a committed, visible file is readable.
-- **Restart window:** the in-memory guard is lost on plugin restart; the session's read-only
-  permissions remain, but realpath containment is no longer rechecked.
+- **Restart window:** both hooks are gated on an in-memory helper map. A plugin restart empties it,
+  so a retained session (`ParseError` or failed removal) loses every hook check: realpath
+  containment, glob validation, the forced grep `include` and hidden-path rejection, and
+  prompt/tool-schema filtering. Only `HELPER_PERMISSIONS` still applies.
 - **Prompt injection:** fencing and instruction stripping reduce it; the review step is the last
   defense.
 

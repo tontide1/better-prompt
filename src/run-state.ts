@@ -92,13 +92,8 @@ export function parentForHelper(runs: RunMap, helperSessionID: string): string |
 	return undefined
 }
 
-function recount(state: RunState): void {
-	state.toolCount = state.tools.length
-	state.failedCount = state.tools.filter((tool) => tool.state === "failed").length
-	const last = state.tools[state.tools.length - 1]
-	state.lastLabel = last?.label ?? ""
-	state.lastState = last?.state ?? ""
-}
+/** Tracked tool entries kept for the footer and pill; older finished tools are dropped once this many remain. */
+const MAX_TRACKED_TOOLS = 8
 
 function upsert(state: RunState, id: string, name: string): HelperTool {
 	const existing = state.tools.find((tool) => tool.id === id)
@@ -106,24 +101,48 @@ function upsert(state: RunState, id: string, name: string): HelperTool {
 	// A tool event can arrive without its input-started event; keep tracking instead of dropping it.
 	const tool: HelperTool = { id, name, label: name, state: "running" }
 	state.tools.push(tool)
+	state.toolCount++
 	return tool
 }
 
+/**
+ * Drop the oldest finished tools once the list exceeds its cap. A running tool is never dropped, so the list can stay
+ * above the cap while that many tools are in flight. Events for a finished, evicted tool are not expected again; if one
+ * arrives, `upsert` treats it as a new tool.
+ */
+function evictFinishedTools(state: RunState): void {
+	while (state.tools.length > MAX_TRACKED_TOOLS) {
+		const index = state.tools.findIndex((tool) => tool.state !== "running")
+		if (index === -1) return
+		state.tools.splice(index, 1)
+	}
+}
+
 export function beginTool(state: RunState, tool: { id: string; name: string }): void {
-	upsert(state, tool.id, tool.name)
-	recount(state)
+	const entry = upsert(state, tool.id, tool.name)
+	state.lastLabel = entry.label
+	state.lastState = entry.state
+	evictFinishedTools(state)
 }
 
 export function callTool(state: RunState, tool: { id: string; name?: string; input: unknown }, projectDir?: string): void {
 	const entry = upsert(state, tool.id, tool.name ?? "tool")
 	entry.label = toolLabel(entry.name, tool.input, projectDir)
-	recount(state)
+	state.lastLabel = entry.label
+	state.lastState = entry.state
+	evictFinishedTools(state)
 }
 
 export function finishTool(state: RunState, id: string, result: "ok" | "failed"): void {
 	const entry = upsert(state, id, "tool")
+	const wasFailed = entry.state === "failed"
 	entry.state = result
-	recount(state)
+	if (result === "failed" && !wasFailed) state.failedCount++
+	else if (result !== "failed" && wasFailed) state.failedCount--
+	// Failed tools are counted for the run, so eviction keeps `failedCount` unchanged.
+	state.lastLabel = entry.label
+	state.lastState = entry.state
+	evictFinishedTools(state)
 }
 
 /** One footer line: tool count, failure count, then the most recent tool and how it ended. */

@@ -119,6 +119,7 @@ test("summarizes the last tool and its outcome on one line", () => {
 	assert.equal(toolSummary(state), "0 tools")
 
 	beginTool(state, { id: "t1", name: "read" })
+	assert.equal(toolSummary(state), "1 tool · read running")
 	callTool(state, { id: "t1", name: "read", input: { filePath: "/repo/src/index.ts" } }, "/repo")
 	assert.equal(toolSummary(state), "1 tool · read src/index.ts running")
 
@@ -136,4 +137,47 @@ test("truncates a long last tool label", () => {
 	callTool(state, { id: "t1", name: "read", input: { filePath: "/repo/a-very-long-file-name.ts" } }, "/repo")
 	finishTool(state, "t1", "ok")
 	assert.equal(toolSummary(state, 10), "1 tool · read a-ve… ok")
+})
+
+test("caps tracked tools while keeping the run totals and last tool", () => {
+	const state = emptyRun()
+	for (let index = 0; index < 20; index++) {
+		const id = `t${index}`
+		beginTool(state, { id, name: "read" })
+		callTool(state, { id, name: "read", input: { filePath: `/repo/f${index}.ts` } }, "/repo")
+		finishTool(state, id, index % 4 === 0 ? "failed" : "ok")
+	}
+
+	assert.equal(state.toolCount, 20)
+	assert.ok(state.tools.length <= 8)
+	assert.deepEqual(
+		state.tools.slice(-2).map((tool) => tool.id),
+		["t18", "t19"],
+	)
+	assert.equal(state.failedCount, 5)
+	assert.equal(state.lastLabel, "read f19.ts")
+	assert.equal(state.lastState, "ok")
+	assert.equal(toolSummary(state), "20 tools · read f19.ts ok · 5 failed")
+})
+
+test("keeps a running tool while evicting older finished tools", () => {
+	const state = emptyRun()
+	beginTool(state, { id: "running", name: "read" })
+	for (let index = 0; index < 9; index++) {
+		const id = `t${index}`
+		beginTool(state, { id, name: "read" })
+		finishTool(state, id, "ok")
+	}
+
+	assert.equal(state.toolCount, 10)
+	assert.ok(state.tools.length <= 8)
+	assert.equal(
+		state.tools.some((tool) => tool.id === "running"),
+		true,
+	)
+
+	finishTool(state, "t8", "failed")
+	assert.equal(state.failedCount, 1)
+	finishTool(state, "t8", "ok")
+	assert.equal(state.failedCount, 0)
 })

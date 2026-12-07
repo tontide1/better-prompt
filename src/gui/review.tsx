@@ -109,6 +109,7 @@ export function ReviewDialog(props: {
 				<div class="better-prompt-toolbar">
 					<div class="better-prompt-modes">
 						<props.ui.Button
+							class="better-prompt-mode"
 							variant={preview() ? "ghost" : "neutral"}
 							size="small"
 							onClick={() => setPreview(false)}
@@ -116,6 +117,7 @@ export function ReviewDialog(props: {
 							Edit
 						</props.ui.Button>
 						<props.ui.Button
+							class="better-prompt-mode"
 							variant={preview() ? "neutral" : "ghost"}
 							size="small"
 							onClick={() => setPreview(true)}

@@ -60,6 +60,16 @@ const STYLE = `
 	display: flex;
 	gap: 4px;
 }
+/* The shell's small button is 4px with a 0.5px ring and a downward shadow, which makes the top corners look sharper
+   than the bottom ones. Both mode buttons share a 6px radius, and the selected one gets an inset ring that follows the
+   radius instead of the offset shell shadow. */
+.better-prompt-modes button.better-prompt-mode {
+	border-radius: 6px;
+	box-shadow: none;
+}
+.better-prompt-modes button.better-prompt-mode[data-variant="neutral"] {
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
+}
 .better-prompt-editor {
 	box-sizing: border-box;
 	width: 100%;

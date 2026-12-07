@@ -151,9 +151,12 @@ index.ts, tui.tsx        entrypoints OpenCode loads (thin re-exports)
 src/plugin.ts            server plugin setup and RPC registration
 src/config.ts            better-prompt-config.json loading and validation
 src/tui.tsx              TUI footer, event wiring, review dialog
+src/tui/home.ts          home-screen session creation decision
 src/gui.tsx              Desktop GUI: commands, composer pill, review wiring
 src/gui/review.tsx       Desktop review dialog
 src/gui/pill.ts          Desktop pill view data
+src/gui/draft.ts         Desktop draft-tab lookup for retrying a prompt
+src/gui/toast.ts         Desktop deferred-review toast descriptions
 src/flow.ts              shared run/review/send orchestration
 src/review-coordinator.ts deferred reviews and the single-dialog queue
 src/runner.ts            helper run lifecycle, timeout, cleanup

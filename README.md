@@ -76,6 +76,10 @@ Desktop.
 The Desktop flow uses the same slash commands and review rules. The GUI plugin API is experimental in OpenCode;
 rebuild with `npm run build:watch` while editing it.
 
+A brand-new Desktop tab is a draft: the server session exists only after the first message is sent. `/better-prompt`
+cannot start from a draft, so it keeps the prompt in a toast with `Retry` and `Copy prompt`. Send a message to create
+the session, then retry; the flow runs normally from then on.
+
 The Desktop app aborts a request that has not received response headers within 60 seconds, so the frontends start the
 helper with `start` and wait for the result instead of holding one request open for the whole run. A pushed `finished`
 event wakes the wait at once; a fallback poll runs at 1s, 3s, 6s, 12s and then every 15s, so a missed event or a

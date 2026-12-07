@@ -225,7 +225,9 @@ async function deepen(
 		helperSessionID = (
 			await ctx.session.create(
 				{
-					// A top-level session, not a child: OpenCode would otherwise deliver a subagent report to the parent.
+					// A top-level session, not a child: OpenCode delivers an ordinary child's last reply to the parent as a
+					// subagent report. A fork is a root (parent_id null, fork_session_id set): it stays quiet, but copies the
+					// whole history. The runner therefore sends a capped transcript instead.
 					title: `better-prompt: ${oneLine(prompt || "current task").slice(0, 60)}`,
 					location: { directory: parent.location.directory },
 					...(parent.agent ? { agent: parent.agent } : {}),

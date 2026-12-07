@@ -4,6 +4,22 @@
 	"private": true,
 	"type": "module",
 	"description": "/better-prompt deepens a prompt with facts from your real code, files and logs, then sends it after you review it",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/tontide1/better-prompt.git"
+	},
+	"homepage": "https://github.com/tontide1/better-prompt#readme",
+	"bugs": {
+		"url": "https://github.com/tontide1/better-prompt/issues"
+	},
+	"keywords": [
+		"opencode",
+		"opencode-plugin",
+		"prompt-engineering",
+		"prompt",
+		"ai"
+	],
 	"exports": {
 		".": "./index.ts",
 		"./tui": "./tui.tsx",

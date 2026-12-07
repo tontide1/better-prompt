@@ -1,0 +1,52 @@
+name: Feature request
+description: Propose a change or addition to the better-prompt plugin.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check existing issues first.
+
+        Also check the README "Limitations" section before requesting a feature:
+        some behavior is intentionally out of scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what blocks you today?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: What should the plugin do instead?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches or workarounds you tried.
+    validations:
+      required: false
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope / affected surface
+      options:
+        - TUI
+        - Desktop
+        - Both
+        - Docs
+    validations:
+      required: false
+  - type: checkboxes
+    id: pull-request
+    attributes:
+      label: Willingness to open a pull request
+      description: Optional.
+      options:
+        - label: I am willing to open a pull request for this change.
+    validations:
+      required: false

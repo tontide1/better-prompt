@@ -1,8 +1,7 @@
 # better-prompt
 
-OpenCode port of [pi-better](https://github.com/nicobailon/pi-better): `/better-prompt` deepens a prompt with Felix
-Rieseberg's "Depth" prompt, grounded in your real code, files, docs and logs, then sends the rewrite only after you
-review it.
+`/better-prompt` deepens a prompt with Felix Rieseberg's "Depth" prompt, grounded in your real code, files, docs and
+logs, then sends the rewrite only after you review it.
 
 ## Install
 
@@ -117,15 +116,12 @@ OpenCode does: `$OPENCODE_CONFIG_DIR` when set, otherwise `$XDG_CONFIG_HOME/open
 - The file is read on each run, so edits apply without restarting OpenCode. Invalid JSON, an unknown key or an invalid
   value fails the run with a message naming the file; fix or remove it to continue.
 
-## How it differs from pi-better
+## Limitations
 
-| pi-better | here |
-| --- | --- |
-| `/better <prompt>` puts the rewrite in the input box | review dialog; the desktop dialog sends the edited text directly |
-| `/better-boomerang` rewrites in-chat then rewinds | not ported: OpenCode has no session rewind |
-| subagent briefs marked `/better` are checked first | not ported |
-| helper forks the session and reuses the prompt cache | helper is a temporary top-level session fed a capped transcript, removed when it finishes |
-| 20-minute timeout, Esc cancels | configurable timeout (20 minutes by default), `/better-prompt-cancel` cancels |
+- No session rewind: the rewrite is sent as a new request, the conversation is not rolled back.
+- One run per session at a time. Different sessions may run concurrently.
+- The helper is a temporary top-level session fed a capped transcript, not a fork of your session, so it does not reuse
+  your prompt cache. It is removed when the run finishes.
 
 ## Notes
 
@@ -184,7 +180,8 @@ vite.config.ts           builds dist/gui-experimental.cjs
 tsconfig.gui.json        DOM/Solid typecheck for GUI, client and shared code
 dist/                    generated GUI bundle (gitignored)
 test/                    node:test suites, one per module
-docs/review-2026-11-24.md   review findings, all fixed
+docs/ARCHITECTURE.md     runtime shape, run lifecycle, state transitions, fallbacks
+docs/SECURITY.md         security model, implemented controls, residual risks
 ```
 
 ## Development

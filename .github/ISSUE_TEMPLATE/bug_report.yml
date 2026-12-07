@@ -1,0 +1,85 @@
+name: Bug report
+description: Report a reproducible defect in the better-prompt plugin.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first to avoid a duplicate.
+
+        Do not report security problems in a public issue. Report them privately
+        as described in `docs/SECURITY.md`.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface
+      description: Where did the problem appear?
+      options:
+        - TUI
+        - Desktop
+        - Both
+    validations:
+      required: true
+  - type: input
+    id: opencode-version
+    attributes:
+      label: OpenCode version
+      description: Output of `opencode --version`.
+      placeholder: "2.4.5"
+    validations:
+      required: true
+  - type: input
+    id: node-version
+    attributes:
+      label: Node version
+      description: Output of `node --version`.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS / platform
+      description: Operating system and version.
+      placeholder: "macOS 15.2, Linux (Arch), Windows 11"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps that trigger the bug, starting from a fresh OpenCode session.
+      placeholder: |
+        1. Run `/better-prompt ...`
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected vs actual behavior
+      description: What you expected to happen, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: prompt
+    attributes:
+      label: Prompt passed to the command
+      description: The prompt you gave to `/better-prompt` or `/better-prompt-cancel`. Redact anything sensitive.
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output or error message
+      description: Paste the error or log lines. Redact API keys and `.env` values.
+      render: shell
+    validations:
+      required: false
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: Whether `better-prompt-config.json` is present, and its contents with secrets redacted.
+    validations:
+      required: false

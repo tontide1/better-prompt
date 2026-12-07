@@ -7,6 +7,7 @@ import { createFlow, type FlowReviewInput, type FlowReviewOutcome } from "./flow
 import { createReviewCoordinator } from "./review-coordinator.ts"
 import { runWhenReady } from "./plugin-ready.ts"
 import { rainbowBlocks } from "./rainbow.ts"
+import { needsHomeSession } from "./tui/home.ts"
 import {
 	beginTool,
 	callTool,
@@ -256,6 +257,39 @@ export default Plugin.define({
 			cleared: (session) => setState((draft) => clearSessionRun(draft, session.id)),
 		})
 
+		// The TUI home screen has a directory but no session until its first message. A slash command runs before that
+		// message, so create the session here and run the flow on it. Inside a session the routed one is used.
+		let creatingHomeSession = false
+		const start = async (prompt: string) => {
+			if (!needsHomeSession(context.ui.router.current(), prompt)) return flow.start(prompt)
+			if (creatingHomeSession) {
+				toast("info", "/better-prompt is already creating a session.")
+				return
+			}
+			creatingHomeSession = true
+			try {
+				const model = context.ui.model.current()
+				const created = await context.client.session.create({
+					location: { directory: projectDir() },
+					...(model
+						? {
+								model: {
+									id: model.modelID,
+									providerID: model.providerID,
+									...(model.variant ? { variant: model.variant } : {}),
+								},
+							}
+						: {}),
+				})
+				context.ui.router.navigate({ type: "session", sessionID: created.id })
+				await flow.start(prompt, { id: created.id })
+			} catch (error) {
+				toast("error", failureMessage(error))
+			} finally {
+				creatingHomeSession = false
+			}
+		}
+
 		// Pushed completion wakes the fallback wait at once; the adaptive poll still covers a missed or reconnected event.
 		// Subscribed once for the plugin lifetime, like `started`.
 		offs.push(
@@ -298,7 +332,7 @@ export default Plugin.define({
 					title: "Deepen a prompt",
 					group: "Better prompt",
 					slash: { name: "better-prompt", arguments: true },
-					run: (input) => flow.start(input ?? ""),
+					run: (input) => start(input ?? ""),
 				},
 				{
 					id: "better-prompt.cancel",

@@ -80,6 +80,9 @@ A brand-new Desktop tab is a draft: the server session exists only after the fir
 cannot start from a draft, so it keeps the prompt in a toast with `Retry` and `Copy prompt`. Send a message to create
 the session, then retry; the flow runs normally from then on.
 
+In the TUI, `/better-prompt` on the home screen creates a session in the current directory and opens it, then runs the
+flow there. Inside a session it uses the routed session.
+
 The Desktop app aborts a request that has not received response headers within 60 seconds, so the frontends start the
 helper with `start` and wait for the result instead of holding one request open for the whole run. A pushed `finished`
 event wakes the wait at once; a fallback poll runs at 1s, 3s, 6s, 12s and then every 15s, so a missed event or a

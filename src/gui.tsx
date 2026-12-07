@@ -424,6 +424,47 @@ export default Plugin.define({
 			},
 		})
 
+		// A Desktop draft has no server session until its first message is sent, and a slash command does not create
+		// one. The host keeps the draft's directory private, so the flow cannot start there. Keep the prompt in the
+		// toast and let the user retry once the session exists.
+		const showDraftPrompt = (prompt: string, retried = false) => {
+			ctx.toast.show({
+				title: "better-prompt",
+				description: retried
+					? "This session is still a draft. Send a message to create it, then retry."
+					: "This new session is a draft. Send a message to create it, then retry, or copy the prompt.",
+				variant: "error",
+				persistent: true,
+				actions: [
+					{
+						label: "Retry",
+						run: () => {
+							if (ctx.sessions.current()) {
+								void flow.start(prompt)
+								return
+							}
+							const active = ctx.tabs.list().find((tab) => tab.active)
+							if (active && !active.session) {
+								// The host closes this toast once the action returns; show the next one after it.
+								setTimeout(() => showDraftPrompt(prompt, true), 0)
+								return
+							}
+							void flow.start(prompt)
+						},
+					},
+					{
+						label: "Copy prompt",
+						run: () => {
+							void ctx.system.copy(prompt).then(
+								() => ctx.toast.show({ title: "Prompt copied.", variant: "success" }),
+								() => ctx.toast.show({ title: "Could not copy the prompt.", variant: "error" }),
+							)
+						},
+					},
+				],
+			})
+		}
+
 		// The abort reaches every deferred/queued review through its signal, so the coordinator settles it without a
 		// separate discard (which would also toast "discarded" before "cancelled").
 		const cancel = async (session?: FlowSession) => {
@@ -565,7 +606,17 @@ export default Plugin.define({
 				section: "prompt",
 				hidden: true,
 				slash: { name: "better-prompt", arguments: true },
-				run: (input) => flow.start(input ?? ""),
+				run: (input) => {
+					const prompt = input ?? ""
+					if (!ctx.sessions.current()) {
+						const active = ctx.tabs.list().find((tab) => tab.active)
+						if (active && !active.session && prompt.trim()) {
+							showDraftPrompt(prompt)
+							return
+						}
+					}
+					return flow.start(prompt)
+				},
 			})),
 			ctx.add(Command, (): Command => ({
 				id: "cancel",

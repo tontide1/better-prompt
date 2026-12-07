@@ -80,6 +80,7 @@ const POLL_INTERVALS_MS = [1000, 3000, 6000, 12000, 15000]
 const POLL_RETRY_MS = [500, 1000, 2000, 4000, 15000]
 const RESULT_GONE = "The helper result is no longer available; run /better-prompt again."
 const LOST_CONNECTION = "Lost connection; still trying."
+const MISSING_PROMPT = "Give /better-prompt a prompt: /better-prompt <prompt>"
 
 interface FoundResult {
 	readonly runID: string
@@ -240,7 +241,7 @@ export function createFlow(deps: FlowDeps): Flow {
 	const start = async (prompt: string) => {
 		const session = deps.currentSession()
 		if (!session) {
-			deps.toast("error", "/better-prompt needs an open session.")
+			deps.toast("error", prompt.trim() ? "/better-prompt needs an open session." : MISSING_PROMPT)
 			return
 		}
 		const key = keyOf(session)
@@ -250,7 +251,7 @@ export function createFlow(deps: FlowDeps): Flow {
 		}
 		const trimmed = prompt.trim()
 		if (!trimmed) {
-			deps.toast("error", "Give /better-prompt a prompt: /better-prompt <prompt>")
+			deps.toast("error", MISSING_PROMPT)
 			return
 		}
 		const target = targetOf(session)

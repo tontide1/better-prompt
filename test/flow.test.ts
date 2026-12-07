@@ -127,6 +127,17 @@ test("needs an open session", async () => {
 	assert.match(h.toasts[0]?.message ?? "", /open session/i)
 })
 
+test("rejects an empty prompt before needing a session", async () => {
+	const h = harness()
+	h.setSession(undefined)
+
+	await h.flow.start("   ")
+
+	assert.deepEqual(h.calls.started, [])
+	assert.equal(h.toasts[0]?.variant, "error")
+	assert.match(h.toasts[0]?.message ?? "", /prompt/i)
+})
+
 test("reports a start refused by the server without waiting for a result", async () => {
 	const h = harness({
 		start: async () => ({ started: false, message: "/better-prompt is already running." }),

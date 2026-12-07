@@ -23,7 +23,6 @@ import {
 	emptyRuns,
 	finishRun,
 	finishTool,
-	parentForHelper,
 	sessionRun,
 	setRunHelper,
 	startSessionRun,
@@ -512,8 +511,7 @@ export default Plugin.define({
 			helperSessionID: string,
 			update: (run: RunState, parentKey: string) => void,
 		) => {
-			const parentKey =
-				helperParents.get(sessionKey(serverID, helperSessionID)) ?? parentForHelper(runs, helperSessionID)
+			const parentKey = helperParents.get(sessionKey(serverID, helperSessionID))
 			if (!parentKey) return
 			setRuns(
 				produce((draft) => {
@@ -536,13 +534,24 @@ export default Plugin.define({
 				eventOffs.push(
 					data.on("rpc.better-prompt.finished", (event: RpcEvent) => {
 						const sessionID = event.data.sessionID
-						if (typeof sessionID === "string") flow.notify(sessionID)
+						if (typeof sessionID !== "string") return
+						// A foreign run this window never adopted has no flow `cleared` to drop its helper mapping, so
+						// clean it here instead of leaving it for the life of the window.
+						const parentKey = sessionKey(serverID, sessionID)
+						if (!runs[parentKey]) {
+							for (const [helperKey, parent] of helperParents) {
+								if (parent === parentKey) helperParents.delete(helperKey)
+							}
+						}
+						flow.notify(sessionID)
 					}),
 					data.on("rpc.better-prompt.started", (event: RpcEvent) => {
 						const sessionID = event.data.sessionID
 						const helperSessionID = event.data.helperSessionID
 						if (typeof sessionID !== "string" || typeof helperSessionID !== "string") return
 						const parentKey = sessionKey(serverID, sessionID)
+						// Record every start, including one this window has not adopted yet: the run may be adopted
+						// later and then needs the mapping. The finished handler drops it if adoption never happens.
 						helperParents.set(sessionKey(serverID, helperSessionID), parentKey)
 						setRuns(produce((draft) => setRunHelper(draft, parentKey, helperSessionID)))
 					}),
@@ -601,7 +610,13 @@ export default Plugin.define({
 		}
 		createEffect(() => {
 			if (bootstrap.signal.aborted) return
-			for (const serverID of ctx.servers.list()) {
+			const serverIDs = ctx.servers.list()
+			// Forget servers that left the list, or the seed set grows for the life of the window.
+			const live = new Set(serverIDs)
+			for (const serverID of bootstrapped) {
+				if (!live.has(serverID)) bootstrapped.delete(serverID)
+			}
+			for (const serverID of serverIDs) {
 				const server = ctx.servers.get(serverID)
 				if (!server) continue
 				// Seed once per connection: a server that reconnects may have finished a run while the window was offline.

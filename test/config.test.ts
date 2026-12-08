@@ -72,26 +72,39 @@ test("accepts the timeout bounds", () => {
 
 test("rejects invalid config with a message naming the file", () => {
 	const cases: Array<[string, string, RegExp]> = [
-		["invalid JSON", "{", /not valid JSON/],
-		["non-object", "[]", /expected a JSON object/],
-		["null", "null", /expected a JSON object/],
-		["unknown key", '{"timeoutMs":1000}', /unknown key "timeoutMs"/],
-		["non-string model", '{"model":1}', /must be a "providerID\/modelID" string/],
-		["model without provider", '{"model":"gpt"}', /providerID\/modelID/],
-		["model with empty id", '{"model":"p/"}', /providerID\/modelID/],
-		["model with empty provider", '{"model":"/m"}', /providerID\/modelID/],
-		["empty variant", '{"variant":""}', /non-empty string/],
-		["zero timeout", '{"timeout":0}', /integer from 1 to 1440/],
-		["fractional timeout", '{"timeout":1.5}', /integer from 1 to 1440/],
-		["string timeout", '{"timeout":"20"}', /integer from 1 to 1440/],
-		["timeout too large", '{"timeout":1441}', /integer from 1 to 1440/],
+		["invalid JSON", "{", /the config file cfg\.json is not valid JSON and was not changed; fix the JSON/],
+		["non-object", "[]", /is not a JSON object and was not changed; replace it with an object or remove it/],
+		["null", "null", /is not a JSON object and was not changed; replace it with an object or remove it/],
+		[
+			"unknown key",
+			'{"timeoutMs":1000}',
+			/has unknown key "timeoutMs" and was not changed; valid keys are "model", "variant" and "timeout"/,
+		],
+		[
+			"non-string model",
+			'{"model":1}',
+			/has an invalid "model" and was not changed; set it to a "providerID\/modelID" string/,
+		],
+		["model without provider", '{"model":"gpt"}', /has an invalid "model" value "gpt" and was not changed/],
+		["model with empty id", '{"model":"p/"}', /has an invalid "model" value "p\/"/],
+		["model with empty provider", '{"model":"/m"}', /has an invalid "model" value "\/m"/],
+		["empty variant", '{"variant":""}', /has an invalid "variant" and was not changed; set it to a non-empty string/],
+		[
+			"zero timeout",
+			'{"timeout":0}',
+			/has an invalid "timeout" and was not changed; set it to an integer from 1 to 1440 minutes/,
+		],
+		["fractional timeout", '{"timeout":1.5}', /has an invalid "timeout" and was not changed/],
+		["string timeout", '{"timeout":"20"}', /has an invalid "timeout" and was not changed/],
+		["timeout too large", '{"timeout":1441}', /has an invalid "timeout" and was not changed/],
 	]
 	for (const [label, source, expected] of cases) {
 		assert.throws(
 			() => parseHelperConfig(source, "cfg.json"),
 			(error: unknown) => {
 				assert.ok(error instanceof Error, label)
-				assert.match(error.message, /^cfg\.json: /, label)
+				assert.match(error.message, /^the config file cfg\.json /, label)
+				assert.match(error.message, /was not changed/, label)
 				assert.match(error.message, expected, label)
 				return true
 			},
@@ -108,7 +121,10 @@ test("loads a valid file and reports unreadable files", () => {
 		assert.deepEqual(loadHelperConfig(file), { timeoutMinutes: 5 })
 
 		// Reading a directory fails with EISDIR rather than ENOENT, so it must surface instead of falling back.
-		assert.throws(() => loadHelperConfig(dir), /Could not read .*bp-config-/)
+		assert.throws(
+			() => loadHelperConfig(dir),
+			/the config file .*bp-config-.* could not be read and was not changed; check its permissions or remove it/,
+		)
 	} finally {
 		rmSync(dir, { recursive: true, force: true })
 	}

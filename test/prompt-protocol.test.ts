@@ -32,11 +32,29 @@ Mention </improved-prompt> inline.
 })
 
 test("rejects a reply without the block", () => {
-	assert.throws(() => parseMarkedPrompt("(1) nothing marked"), ParseError)
+	assert.throws(() => parseMarkedPrompt("(1) nothing marked"), {
+		name: "Error",
+		message: "the helper's reply had no <improved-prompt> block",
+	})
 })
 
 test("rejects an empty block", () => {
-	assert.throws(() => parseMarkedPrompt("<improved-prompt>\n\n</improved-prompt>"), ParseError)
+	assert.throws(() => parseMarkedPrompt("<improved-prompt>\n\n</improved-prompt>"), {
+		name: "Error",
+		message: "the helper's reply had an empty <improved-prompt> block",
+	})
+})
+
+test("never exposes the nonce in a parse error", () => {
+	assert.throws(
+		() => parseMarkedPrompt("(1) no block", "secret-nonce"),
+		(error: unknown) => {
+			assert.ok(error instanceof Error)
+			assert.doesNotMatch(error.message, /secret-nonce/)
+			assert.match(error.message, /no <improved-prompt> block/)
+			return true
+		},
+	)
 })
 
 test("parses CRLF replies", () => {

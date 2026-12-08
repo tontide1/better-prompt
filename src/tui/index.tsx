@@ -14,7 +14,7 @@ import {
 	type RunMap,
 } from "../client/run-state.ts"
 import { createFlow, type FlowReviewInput, type FlowReviewOutcome } from "../client/flow.ts"
-import { failureMessage } from "../shared/failure.ts"
+import { CREATING_SESSION, homeSessionFailure, sendFailure } from "../shared/messages.ts"
 import { runWhenReady } from "../shared/plugin-ready.ts"
 import { BetterPromptRpc } from "../shared/rpc.ts"
 import { Review } from "./review.tsx"
@@ -98,13 +98,13 @@ export default Plugin.define({
 											// An open dialog shows the failure itself; only a closed one needs this reopen.
 											if (action === "ignore") throw cause
 											if (currentSessionID() === input.sessionID) {
-												present(lifecycle.text, failureMessage(cause))
+												present(lifecycle.text, sendFailure(cause, false))
 											} else {
 												// The user moved on before the send failed. Do not open Session A's dialog over
 												// Session B: toast the error and leave the result for when they return.
 												context.ui.toast.show({
 													title: "better-prompt",
-													message: failureMessage(cause),
+													message: sendFailure(cause, false),
 													variant: "error",
 													sessionID: input.sessionID,
 												})
@@ -192,7 +192,7 @@ export default Plugin.define({
 		const start = async (prompt: string) => {
 			if (!needsHomeSession(context.ui.router.current(), prompt)) return flow.start(prompt)
 			if (creatingHomeSession) {
-				toast("info", "/better-prompt is already creating a session.")
+				toast("info", CREATING_SESSION)
 				return
 			}
 			creatingHomeSession = true
@@ -220,7 +220,7 @@ export default Plugin.define({
 			} catch (error) {
 				// The create is aborted on dispose; that is not a user-facing failure.
 				if (boot.signal.aborted) return
-				toast("error", failureMessage(error))
+				toast("error", homeSessionFailure(error))
 			} finally {
 				creatingHomeSession = false
 			}

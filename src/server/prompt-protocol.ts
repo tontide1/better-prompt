@@ -54,9 +54,9 @@ export function parseMarkedPrompt(reply: string, nonce?: string): string {
 				? lines.findLastIndex((line, index) => index < closeIndex && line.trim() === open)
 				: lines.findIndex((line) => line.trim() === open)
 	if (openIndex < 0 || closeIndex < 0 || closeIndex <= openIndex) {
-		throw new ParseError(`The reply has no ${open} … ${close} block.`)
+		throw new ParseError("the helper's reply had no <improved-prompt> block")
 	}
 	const improved = lines.slice(openIndex + 1, closeIndex).join("\n").trim()
-	if (!improved) throw new ParseError(`The reply's ${open} block is empty.`)
+	if (!improved) throw new ParseError("the helper's reply had an empty <improved-prompt> block")
 	return improved
 }

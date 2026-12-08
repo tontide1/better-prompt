@@ -1,6 +1,18 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { createFlow, type FlowDeps, type FlowReviewInput, type FlowSession } from "../src/client/flow.ts"
+import {
+	BUSY,
+	CANCELLED,
+	LOST_CONNECTION,
+	MISSING_PROMPT,
+	NO_SESSION,
+	NOTHING_TO_CANCEL,
+	RESULT_GONE,
+	SERVER_UNAVAILABLE,
+	cancelFailure,
+	unexpectedFailure,
+} from "../src/shared/messages.ts"
 import type { PollResult, StartResult } from "../src/shared/rpc.ts"
 
 const DONE: PollResult = {
@@ -179,7 +191,8 @@ test("rejects an empty prompt before calling the helper", async () => {
 	assert.equal(ran, false)
 	assert.deepEqual(h.calls.started, [])
 	assert.equal(h.toasts[0]?.variant, "error")
-	assert.match(h.toasts[0]?.message ?? "", /prompt/i)
+	assert.equal(h.toasts[0]?.message, MISSING_PROMPT)
+	assert.match(h.toasts[0]?.message ?? "", /\/better-prompt <prompt>/)
 })
 
 test("needs an open session", async () => {
@@ -190,7 +203,8 @@ test("needs an open session", async () => {
 
 	assert.deepEqual(h.calls.started, [])
 	assert.equal(h.toasts[0]?.variant, "error")
-	assert.match(h.toasts[0]?.message ?? "", /open session/i)
+	assert.equal(h.toasts[0]?.message, NO_SESSION)
+	assert.match(h.toasts[0]?.message ?? "", /open a session/)
 })
 
 test("rejects an empty prompt before needing a session", async () => {
@@ -201,18 +215,19 @@ test("rejects an empty prompt before needing a session", async () => {
 
 	assert.deepEqual(h.calls.started, [])
 	assert.equal(h.toasts[0]?.variant, "error")
-	assert.match(h.toasts[0]?.message ?? "", /prompt/i)
+	assert.equal(h.toasts[0]?.message, MISSING_PROMPT)
 })
 
 test("reports a start refused by the server without waiting for a result", async () => {
 	const h = harness({
-		start: async () => ({ started: false, message: "/better-prompt is already running." }),
+		start: async () => ({ started: false, message: BUSY }),
 	})
 
 	await h.flow.start("hello")
 
 	assert.equal(h.toasts.at(-1)?.variant, "warning")
-	assert.match(h.toasts.at(-1)?.message ?? "", /already running/)
+	assert.equal(h.toasts.at(-1)?.message, BUSY)
+	assert.match(h.toasts.at(-1)?.message ?? "", /\/better-prompt-cancel/)
 	assert.deepEqual(h.calls.cleared, ["ses_1"])
 })
 
@@ -236,6 +251,7 @@ test("does not start a second run in the same session", async () => {
 
 	assert.equal(runs, 1)
 	assert.equal(h.toasts.at(-1)?.variant, "warning")
+	assert.equal(h.toasts.at(-1)?.message, BUSY)
 	release()
 	await first
 })
@@ -263,7 +279,7 @@ test("cancels the local run and the server helper", async () => {
 	assert.equal(cancelled, 1)
 	await run
 	assert.deepEqual(h.calls.cleared, ["ses_1"])
-	assert.equal(h.toasts.at(-1)?.message, "/better-prompt cancelled.")
+	assert.equal(h.toasts.at(-1)?.message, CANCELLED)
 })
 
 test("discards the review without sending", async () => {
@@ -293,10 +309,26 @@ test("reports a failed send", async () => {
 	await h.flow.start("one")
 
 	assert.equal(h.toasts.at(-1)?.variant, "error")
+	assert.equal(h.toasts.at(-1)?.message, unexpectedFailure(new Error("network down")))
 	assert.match(h.toasts.at(-1)?.message ?? "", /network down/)
 	assert.deepEqual(h.calls.cleared, ["ses_1"])
 	// The unacknowledged result stays on the server, so the review can be offered again instead of being lost.
 	assert.deepEqual(h.acks, [])
+})
+
+test("reports an unavailable server with a recovery step", async () => {
+	const h = harness({
+		start: async () => {
+			throw new Error(SERVER_UNAVAILABLE)
+		},
+	})
+
+	await h.flow.start("one")
+
+	assert.equal(h.toasts.at(-1)?.variant, "error")
+	assert.equal(h.toasts.at(-1)?.message, unexpectedFailure(new Error(SERVER_UNAVAILABLE)))
+	assert.match(h.toasts.at(-1)?.message ?? "", /reconnect the server/)
+	assert.match(h.toasts.at(-1)?.message ?? "", /the server that owns this session is unavailable/)
 })
 
 test("keeps different sessions independent", async () => {
@@ -568,7 +600,7 @@ test("warns once after repeated poll failures and keeps the run alive", async (t
 	await flush()
 
 	assert.equal(polls, 3)
-	assert.deepEqual(h.toasts, [{ variant: "warning", message: "Lost connection; still trying." }])
+	assert.deepEqual(h.toasts, [{ variant: "warning", message: LOST_CONNECTION }])
 	assert.equal(h.flow.busy("ses_1"), true)
 	assert.deepEqual(h.calls.cleared, [])
 
@@ -590,7 +622,7 @@ test("a gone result still reports the result is gone", async () => {
 	await h.flow.start("one")
 
 	assert.deepEqual(h.toasts, [
-		{ variant: "error", message: "The helper result is no longer available; run /better-prompt again." },
+		{ variant: "error", message: RESULT_GONE },
 	])
 	assert.deepEqual(h.calls.cleared, ["ses_1"])
 	assert.deepEqual(h.acks, [])
@@ -681,7 +713,7 @@ test("cancelling an adopted run does not report an abort failure", async () => {
 	await h.flow.cancel()
 	await adopted
 
-	assert.deepEqual(h.toasts, [{ variant: "info", message: "/better-prompt cancelled." }])
+	assert.deepEqual(h.toasts, [{ variant: "info", message: CANCELLED }])
 	assert.deepEqual(h.acks, [])
 })
 
@@ -706,7 +738,7 @@ test("cancel aborts an in-flight adopt poll before it can open a review", async 
 	await adopted
 
 	assert.deepEqual(h.calls.started, [])
-	assert.deepEqual(h.toasts, [{ variant: "info", message: "/better-prompt cancelled." }])
+	assert.deepEqual(h.toasts, [{ variant: "info", message: CANCELLED }])
 })
 
 test("passes the server and key through every RPC target", async () => {
@@ -804,8 +836,46 @@ test("a finished event that lands during start does not wait for the first inter
 	await run
 })
 
-test("cancel during an idle adopt probe reports nothing running", async () => {
-	let pollStarted!: () => void
+test("reports a cancel RPC failure after stopping the local run", async () => {
+	let signal: AbortSignal | undefined
+	const h = harness({
+		start: (_input, options) =>
+			new Promise<StartResult>((resolve) => {
+				signal = options.signal
+				options.signal.addEventListener("abort", () => resolve({ started: true, runID: "run_1", startedAt: 1000 }), {
+					once: true,
+				})
+			}),
+		cancel: async () => {
+			throw new Error("rpc down")
+		},
+	})
+
+	const run = h.flow.start("one")
+	await Promise.resolve()
+	await h.flow.cancel()
+
+	assert.equal(signal?.aborted, true)
+	assert.deepEqual(h.toasts, [{ variant: "error", message: cancelFailure(true, new Error("rpc down")) }])
+	assert.match(h.toasts[0]?.message ?? "", /stopped locally/)
+	await run
+})
+
+test("reports a cancel RPC failure when no run is active", async () => {
+	const h = harness({
+		cancel: async () => {
+			throw new Error("rpc down")
+		},
+	})
+
+	await h.flow.cancel()
+
+	assert.deepEqual(h.toasts, [{ variant: "error", message: cancelFailure(false, new Error("rpc down")) }])
+	assert.match(h.toasts[0]?.message ?? "", /nothing was stopped/)
+	assert.match(h.toasts[0]?.message ?? "", /rpc down/)
+})
+
+test("cancel during an idle adopt probe reports nothing running", async () => {	let pollStarted!: () => void
 	const started = new Promise<void>((resolve) => {
 		pollStarted = resolve
 	})
@@ -825,7 +895,7 @@ test("cancel during an idle adopt probe reports nothing running", async () => {
 	await h.flow.cancel()
 	await adopted
 
-	assert.deepEqual(h.toasts, [{ variant: "info", message: "No /better-prompt is running." }])
+	assert.deepEqual(h.toasts, [{ variant: "info", message: NOTHING_TO_CANCEL }])
 })
 
 test("cancel and cleared carry the explicit session target", async () => {

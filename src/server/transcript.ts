@@ -119,7 +119,9 @@ export function assistantReply(messages: readonly SessionMessageInfo[]): Assista
 		if (message.type !== "assistant") continue
 		if (message.error) {
 			const detail = (message.error as { message?: unknown }).message
-			throw new Error(`The helper's model call failed${typeof detail === "string" && detail ? `: ${detail}` : "."}`)
+			throw new Error(
+				`the helper's model call failed${typeof detail === "string" && detail ? `: ${detail}` : ""}`,
+			)
 		}
 		const text = assistantText(message)
 		if (text) return { text, finish: message.finish }

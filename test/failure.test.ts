@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { failureMessage } from "../src/shared/failure.ts"
+import { fallbackFailureMessage, failureMessage } from "../src/shared/failure.ts"
 
 test("uses an Error message", () => {
 	assert.equal(failureMessage(new Error("boom")), "boom")
@@ -23,11 +23,12 @@ test("serializes an object without a message or type", () => {
 	assert.equal(failureMessage({ code: 500 }), '{"code":500}')
 })
 
-test("falls back to String for primitives and unserializable values", () => {
+test("falls back to a readable unknown value for primitives and unserializable values", () => {
 	assert.equal(failureMessage(null), "null")
 	assert.equal(failureMessage(undefined), "undefined")
 	assert.equal(failureMessage(42), "42")
 	const circular: Record<string, unknown> = {}
 	circular.self = circular
-	assert.equal(failureMessage(circular), "[object Object]")
+	assert.equal(failureMessage(circular), fallbackFailureMessage)
+	assert.doesNotMatch(failureMessage(circular), /\[object Object\]/)
 })

@@ -98,6 +98,53 @@ and residual risks live in [`SECURITY.md`](SECURITY.md).
   removal returns the result with `cleanupWarning` and keeps the guard until unload.
 - `dispose` aborts every run, clears the runner's helper map and refuses new runs.
 
+## Failure surfaces
+
+Every user-visible message follows one convention: `better-prompt failed:`, `better-prompt warning:` or
+`better-prompt:`, one sentence of semicolon clauses, and the underlying cause last. Each row below names the trigger,
+the rendered text and the test that owns it. The shared table in `test/messages.test.ts` has one row per entry here.
+
+| Surface | Trigger | Rendered text | Owner test |
+| --- | --- | --- | --- |
+| Flow start | no prompt | `better-prompt failed: no prompt was given; the run was not started; run /better-prompt <prompt>.` | `flow.test.ts` |
+| Flow start | prompt but no session | `better-prompt failed: no session is open; the run was not started; open a session, then run /better-prompt <prompt>.` | `flow.test.ts` |
+| Review dialog | submitting an empty edit | `better-prompt failed: the improved prompt is empty; nothing was sent and the result is still stored; add text, or press Esc to discard it.` | `messages.test.ts` |
+| Flow start / start RPC | run already active | `better-prompt failed: a run is already active for this session; the new run was not started; wait for it, or run /better-prompt-cancel to stop it.` | `flow.test.ts`, `runner.test.ts` |
+| TUI home | session create already running | `better-prompt: a session is already being created; the run has not started; wait for the session to open.` | `messages.test.ts` |
+| Cancel | run stopped | `better-prompt: the helper was stopped; nothing was sent; run /better-prompt when you are ready.` | `flow.test.ts`, `runner.test.ts` |
+| Cancel | nothing running | `better-prompt: no run is active in this session; nothing was cancelled; start one with /better-prompt <prompt>.` | `flow.test.ts` |
+| Cancel | cancel RPC failed while local run stopped | `better-prompt failed: the server could not confirm the cancel; the run was stopped locally; retry /better-prompt-cancel if the helper is still running; cause: <cause>.` | `flow.test.ts` |
+| Cancel | cancel RPC failed while idle | `better-prompt failed: the server could not cancel the run; nothing was stopped; retry /better-prompt-cancel; cause: <cause>.` | `flow.test.ts` |
+| Result wait | stored result disappeared | `better-prompt failed: the helper result is no longer available; nothing was sent and no review was opened; run /better-prompt again.` | `flow.test.ts` |
+| Result wait | three failed polls | `better-prompt warning: the connection to the server was lost; the helper is still running; wait for it to reconnect, or run /better-prompt-cancel to stop it.` | `flow.test.ts` |
+| Config | file unreadable | `better-prompt failed: the better-prompt config was rejected; the run was stopped before the helper started; fix or remove better-prompt-config.json, then run /better-prompt again; cause: the config file <file> could not be read and was not changed; check its permissions or remove it: <cause>.` | `config.test.ts`, `runner.test.ts` |
+| Config | invalid JSON | `better-prompt failed: the better-prompt config was rejected; the run was stopped before the helper started; fix or remove better-prompt-config.json, then run /better-prompt again; cause: the config file <file> is not valid JSON and was not changed; fix the JSON: <cause>.` | `config.test.ts` |
+| Config | unknown key | `better-prompt failed: the better-prompt config was rejected; the run was stopped before the helper started; fix or remove better-prompt-config.json, then run /better-prompt again; cause: the config file <file> has unknown key "<key>" and was not changed; valid keys are "model", "variant" and "timeout".` | `config.test.ts` |
+| Config | bad `model` | `better-prompt failed: the better-prompt config was rejected; the run was stopped before the helper started; fix or remove better-prompt-config.json, then run /better-prompt again; cause: the config file <file> has an invalid "model" and was not changed; set it to a "providerID/modelID" string.` | `config.test.ts` |
+| Config | bad `variant` | `better-prompt failed: the better-prompt config was rejected; the run was stopped before the helper started; fix or remove better-prompt-config.json, then run /better-prompt again; cause: the config file <file> has an invalid "variant" and was not changed; set it to a non-empty string.` | `config.test.ts` |
+| Config | bad `timeout` | `better-prompt failed: the better-prompt config was rejected; the run was stopped before the helper started; fix or remove better-prompt-config.json, then run /better-prompt again; cause: the config file <file> has an invalid "timeout" and was not changed; set it to an integer from 1 to 1440 minutes.` | `config.test.ts` |
+| Runner | no prompt and empty conversation | `better-prompt failed: there is no task to deepen yet; the run was not started; give a prompt with /better-prompt <prompt>, or send a message first.` | `runner.test.ts` |
+| Runner | helper replied with no text | `better-prompt failed: the helper finished without replying; the run was stopped, no result was stored and the helper session was removed; retry /better-prompt, or switch the helper model.` | `runner.test.ts` |
+| Runner | reply has no marked block | `better-prompt failed: the helper's reply had no <improved-prompt> block; the run was stopped and helper session <id> was kept so you can read its reply; run /better-prompt again when you are done.` | `runner.test.ts`, `prompt-protocol.test.ts` |
+| Runner | reply block is empty | `better-prompt failed: the helper's reply had an empty <improved-prompt> block; the run was stopped and helper session <id> was kept so you can read its reply; run /better-prompt again when you are done.` | `prompt-protocol.test.ts` |
+| Runner | output token limit hit | `better-prompt failed: the helper's reply was cut off at the model's output token limit before the <improved-prompt> block was complete; the run was stopped and helper session <id> was kept so you can read its reply; retry /better-prompt, or switch to a model with a larger output limit.` | `runner.test.ts` |
+| Runner | helper session removal failed | `better-prompt warning: the improved prompt is ready, but helper session <id> could not be removed; the result is stored and the helper session was kept; review the prompt now, and remove the session manually if it remains; cause: <cause>.` | `runner.test.ts` |
+| Runner | configured/external timeout | `better-prompt failed: the helper timed out after <n> minutes; the run was stopped and no result was stored; retry, or raise "timeout" in better-prompt-config.json.` | `runner.test.ts` |
+| Runner | helper model call failed | `better-prompt failed: the helper run could not be completed; the run was stopped and no result was stored; reconnect the server if needed, then run /better-prompt again, or switch the helper model if it repeats; cause: the helper's model call failed: <detail>.` | `runner.test.ts` |
+| Runner | any other run failure | `better-prompt failed: the helper run could not be completed; the run was stopped and no result was stored; reconnect the server if needed, then run /better-prompt again, or switch the helper model if it repeats; cause: <cause>.` | `runner.test.ts` |
+| Desktop | session's server unavailable | `better-prompt failed: the helper run could not be completed; the run was stopped and no result was stored; reconnect the server if needed, then run /better-prompt again, or switch the helper model if it repeats; cause: the server that owns this session is unavailable.` | `flow.test.ts`, `messages.test.ts` |
+| Review send | send failed (TUI) | `better-prompt failed: the improved prompt could not be sent to the session; the result is still stored and your edits were kept; retry Send; cause: <cause>.` | `messages.test.ts` |
+| Review send | send failed (Desktop) | `better-prompt failed: the improved prompt could not be sent to the session; the result is still stored and your edits were kept; retry Send, or use Copy and send it yourself; cause: <cause>.` | `messages.test.ts` |
+| TUI home | session create failed | `better-prompt failed: a session for this directory could not be created; the run was not started; open a session yourself, then run /better-prompt <prompt>; cause: <cause>.` | `messages.test.ts` |
+| Desktop draft | tab is still a draft | `better-prompt failed: this tab is a draft; no session exists and the run was not started; send a message to create the session, then choose Retry, or choose Copy prompt.` | `draft-toast.test.ts` |
+| Desktop draft | Retry while still a draft | `better-prompt failed: this tab is still a draft; no session exists and the run was not started; send a message to create the session, then choose Retry, or choose Copy prompt.` | `draft-toast.test.ts` |
+| Desktop draft | Retry after the tab closed | `better-prompt failed: the draft tab was closed; no session was found and the run was not started; open a session, then run /better-prompt again, or choose Copy prompt.` | `draft-toast.test.ts` |
+| Desktop draft | copying the prompt failed | `better-prompt failed: the prompt could not be copied; the prompt is still on screen; copy it by hand before dismissing the message.` | `draft-toast.test.ts` |
+
+Helper-facing guard denials are not user toasts. They keep the same policy and path checks, and add the correction the
+helper should retry with, such as `retry with a path inside the project root`
+(`guard.test.ts`). They never mention a run state or a user action.
+
 ## Extending
 
 - New surface: implement `FlowDeps` (`src/client/flow.ts`) and reuse the client modules; keep passing

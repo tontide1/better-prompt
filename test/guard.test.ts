@@ -39,6 +39,26 @@ test("refuses glob patterns that escape the project root", () => {
 	assert.throws(() => assertAllowedGlobPattern("~/.env*", root, root), /stay within the project root/)
 })
 
+test("guard denials tell the helper how to retry without weakening the check", () => {
+	const dir = mkdtempSync(join(tmpdir(), "bp-guard-action-"))
+	try {
+		assert.throws(
+			() => assertAllowedPath("../outside", dir),
+			/outside project root; retry with a path inside the project root/,
+		)
+		assert.throws(
+			() => assertAllowedPath("~/secret", dir),
+			/cannot use shell-expanded prefix; retry with a path inside the project root/,
+		)
+		assert.throws(
+			() => assertAllowedGlobPattern("/etc/*", dir, dir),
+			/stay within the project root; retry with a relative pattern inside the project root/,
+		)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
 test("guards helper paths, forces the grep dotfile exclusion, and ignores other tools", () => {
 	const dir = mkdtempSync(join(tmpdir(), "bp-guard-unit-"))
 	try {

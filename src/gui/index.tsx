@@ -20,6 +20,7 @@ import {
 	type RunMap,
 } from "../client/run-state.ts"
 import { keyOfSession, keyOfTarget } from "../client/session-key.ts"
+import { SERVER_UNAVAILABLE } from "../shared/messages.ts"
 import { labelFor } from "./draft.ts"
 import { createDraftPromptToast } from "./draft-toast.ts"
 import { createGuiEvents } from "./events.ts"
@@ -58,7 +59,7 @@ export default Plugin.define({
 		const clientFor = (serverID: string | undefined) => {
 			if (!serverID) return ctx.client
 			const client = ctx.servers.get(serverID)?.client
-			if (!client) throw new Error("The server that owns this session is not available.")
+			if (!client) throw new Error(SERVER_UNAVAILABLE)
 			return client
 		}
 		const sessionRef = (target: FlowTarget) => {

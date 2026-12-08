@@ -5,6 +5,18 @@ import { join } from "node:path"
 import test from "node:test"
 import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
 import { createRunner, HELPER_TIMEOUT_MS, type RunnerContext } from "../src/server/runner.ts"
+import {
+	BUSY,
+	CANCELLED,
+	EMPTY_REPLY,
+	NO_TASK,
+	cleanupWarning,
+	configFailure,
+	parseFailure,
+	timeoutFailure,
+	truncatedReply,
+	unexpectedFailure,
+} from "../src/shared/messages.ts"
 
 type SessionCreateInput = Parameters<RunnerContext["session"]["create"]>[0]
 type SessionInfo = Awaited<ReturnType<RunnerContext["session"]["get"]>>
@@ -259,7 +271,7 @@ test("rejects a second run on the same session while one is active", async () =>
 	assert.deepEqual(await runner.run("ses_1", "again", new AbortController().signal), {
 		ok: false,
 		reason: "busy",
-		message: "/better-prompt is already running; /better-prompt-cancel stops it.",
+		message: BUSY,
 	})
 
 	await runner.cancel("ses_1")
@@ -283,7 +295,7 @@ test("cancel waits for cleanup and reports the cancelled run", async () => {
 	assert.deepEqual(await pending, {
 		ok: false,
 		reason: "cancelled",
-		message: "/better-prompt was cancelled; nothing was sent.",
+		message: CANCELLED,
 	})
 	assert.equal(fx.calls.interrupt, 1)
 	assert.equal(fx.calls.remove, 1)
@@ -306,7 +318,7 @@ test("aborting before the helper is created sends nothing", async () => {
 	assert.deepEqual(result, {
 		ok: false,
 		reason: "cancelled",
-		message: "/better-prompt was cancelled; nothing was sent.",
+		message: CANCELLED,
 	})
 	assert.equal(fx.calls.create, 0)
 	assert.equal(fx.calls.remove, 0)
@@ -326,7 +338,7 @@ test("aborting after the helper finishes still cancels instead of returning the 
 	assert.deepEqual(result, {
 		ok: false,
 		reason: "cancelled",
-		message: "/better-prompt was cancelled; nothing was sent.",
+		message: CANCELLED,
 	})
 	assert.equal(fx.calls.interrupt, 1)
 	assert.equal(fx.calls.remove, 1)
@@ -341,8 +353,10 @@ test("keeps the helper session when the reply has no marked prompt", async () =>
 	assert.equal(result.ok, false)
 	if (result.ok) return
 	assert.equal(result.reason, "failed")
-	assert.match(result.message, /no <improved-prompt-[^>]+> … <\/improved-prompt-[^>]+> block/)
-	assert.match(result.message, /session helper/)
+	assert.equal(result.message, parseFailure("the helper's reply had no <improved-prompt> block", "helper"))
+	assert.doesNotMatch(result.message, /<improved-prompt-[^>]+>/)
+	assert.match(result.message, /helper session helper was kept/)
+	assert.match(result.message, /run \/better-prompt again/)
 	assert.equal(fx.calls.interrupt, 0)
 	assert.equal(fx.calls.remove, 0)
 })
@@ -353,7 +367,8 @@ test("removes the helper session when the reply is empty", async () => {
 
 	const result = await runner.run("ses_1", "go", new AbortController().signal)
 
-	assert.deepEqual(result, { ok: false, reason: "failed", message: "The helper finished without replying." })
+	assert.deepEqual(result, { ok: false, reason: "failed", message: EMPTY_REPLY })
+	assert.match(result.message, /retry \/better-prompt/)
 	assert.equal(fx.calls.interrupt, 1)
 	assert.equal(fx.calls.remove, 1)
 })
@@ -367,8 +382,10 @@ test("reports output-token truncation without removing the helper session", asyn
 	assert.equal(result.ok, false)
 	if (result.ok) return
 	assert.equal(result.reason, "failed")
+	assert.equal(result.message, truncatedReply("helper"))
 	assert.match(result.message, /output token limit/)
-	assert.match(result.message, /session helper/)
+	assert.match(result.message, /helper session helper was kept/)
+	assert.match(result.message, /larger output limit/)
 	assert.equal(fx.calls.interrupt, 0)
 	assert.equal(fx.calls.remove, 0)
 })
@@ -381,7 +398,7 @@ test("reports the normal missing-block error when the reply finished", async () 
 
 	assert.equal(result.ok, false)
 	if (result.ok) return
-	assert.match(result.message, /no <improved-prompt-[^>]+> … <\/improved-prompt-[^>]+> block/)
+	assert.equal(result.message, parseFailure("the helper's reply had no <improved-prompt> block", "helper"))
 	assert.doesNotMatch(result.message, /output token limit/)
 	assert.equal(fx.calls.interrupt, 0)
 	assert.equal(fx.calls.remove, 0)
@@ -425,7 +442,11 @@ test("formats a non-Error failure thrown by the session interface", async () => 
 
 	const result = await runner.run("ses_1", "go", new AbortController().signal)
 
-	assert.deepEqual(result, { ok: false, reason: "failed", message: "disk full" })
+	assert.deepEqual(result, {
+		ok: false,
+		reason: "failed",
+		message: unexpectedFailure({ type: "session.failed", message: "disk full" }),
+	})
 	assert.equal(fx.calls.create, 0)
 })
 
@@ -437,7 +458,9 @@ test("reports a failed model call and removes the helper session", async () => {
 
 	assert.equal(result.ok, false)
 	if (result.ok) return
-	assert.equal(result.message, "The helper's model call failed: boom")
+	assert.equal(result.message, unexpectedFailure(new Error("the helper's model call failed: boom")))
+	assert.match(result.message, /switch the helper model/)
+	assert.match(result.message, /boom/)
 	assert.equal(fx.calls.interrupt, 1)
 	assert.equal(fx.calls.remove, 1)
 })
@@ -452,7 +475,7 @@ test("interrupts the helper before removing it when waiting fails", async () => 
 
 	const result = await runner.run("ses_1", "go", new AbortController().signal)
 
-	assert.deepEqual(result, { ok: false, reason: "failed", message: "wait exploded" })
+	assert.deepEqual(result, { ok: false, reason: "failed", message: unexpectedFailure(new Error("wait exploded")) })
 	assert.equal(fx.calls.interrupt, 1)
 	assert.equal(fx.calls.remove, 1)
 })
@@ -465,7 +488,8 @@ test("refuses to run without a prompt or conversation", async () => {
 
 	assert.equal(result.ok, false)
 	if (result.ok) return
-	assert.match(result.message, /has no task to deepen yet/)
+	assert.equal(result.message, NO_TASK)
+	assert.match(result.message, /no task to deepen yet/)
 	assert.equal(fx.calls.create, 0)
 })
 
@@ -488,7 +512,9 @@ test("times out a stuck helper and cleans it up", async (t) => {
 	assert.equal(result.ok, false)
 	if (result.ok) return
 	assert.equal(result.reason, "failed")
+	assert.equal(result.message, timeoutFailure(20))
 	assert.match(result.message, /timed out after 20 minutes/)
+	assert.match(result.message, /"timeout" in better-prompt-config\.json/)
 	assert.equal(fx.calls.interrupt, 1)
 	assert.equal(fx.calls.remove, 1)
 })
@@ -565,7 +591,8 @@ test("honors the configured timeout", async (t) => {
 	assert.equal(result.ok, false)
 	if (result.ok) return
 	assert.equal(result.reason, "failed")
-	assert.match(result.message, /timed out after 1 minute\./)
+	assert.equal(result.message, timeoutFailure(1))
+	assert.match(result.message, /timed out after 1 minute;/)
 	assert.equal(fx.calls.interrupt, 1)
 	assert.equal(fx.calls.remove, 1)
 })
@@ -581,8 +608,10 @@ test("reports an invalid config before creating the helper", async () => {
 	assert.deepEqual(result, {
 		ok: false,
 		reason: "failed",
-		message: "/config/better-prompt-config.json: bad timeout",
+		message: configFailure(new Error("/config/better-prompt-config.json: bad timeout")),
 	})
+	assert.match(result.message, /better-prompt-config\.json/)
+	assert.match(result.message, /bad timeout/)
 	assert.equal(fx.calls.create, 0)
 })
 
@@ -594,7 +623,8 @@ test("reports an external timeout without inventing a duration", async () => {
 
 	const result = await runner.run("ses_1", "go", controller.signal)
 
-	assert.deepEqual(result, { ok: false, reason: "failed", message: "The helper timed out." })
+	assert.deepEqual(result, { ok: false, reason: "failed", message: timeoutFailure() })
+	assert.match(result.message, /raise "timeout" in better-prompt-config\.json/)
 	assert.equal(fx.calls.create, 0)
 })
 
@@ -615,7 +645,7 @@ test("dispose aborts the active run and settles it", async () => {
 	assert.deepEqual(await pending, {
 		ok: false,
 		reason: "cancelled",
-		message: "/better-prompt was cancelled; nothing was sent.",
+		message: CANCELLED,
 	})
 	assert.equal(fx.calls.remove, 1)
 })
@@ -710,7 +740,7 @@ test("dispose rejects runs started during cleanup or after dispose and releases 
 	assert.deepEqual(duringDispose, {
 		ok: false,
 		reason: "cancelled",
-		message: "/better-prompt was cancelled; nothing was sent.",
+		message: CANCELLED,
 	})
 
 	removeGate.resolve()
@@ -721,7 +751,7 @@ test("dispose rejects runs started during cleanup or after dispose and releases 
 	assert.deepEqual(afterDispose, {
 		ok: false,
 		reason: "cancelled",
-		message: "/better-prompt was cancelled; nothing was sent.",
+		message: CANCELLED,
 	})
 	assert.equal(fx.calls.create, 1)
 })
@@ -739,7 +769,9 @@ test("surfaces a cleanup warning when removing the helper session fails on succe
 	if (!result.ok) return
 	assert.equal(result.improved, "Do it.")
 	assert.equal(result.helperSessionID, "helper")
+	assert.equal(result.cleanupWarning, cleanupWarning("helper", new Error("db locked")))
 	assert.match(result.cleanupWarning ?? "", /helper.*db locked/)
+	assert.match(result.cleanupWarning ?? "", /remove the session manually/)
 	assert.equal(fx.calls.remove, 1)
 })
 
@@ -756,7 +788,7 @@ test("aborting while success-path remove is in flight does not interrupt or remo
 	assert.deepEqual(result, {
 		ok: false,
 		reason: "cancelled",
-		message: "/better-prompt was cancelled; nothing was sent.",
+		message: CANCELLED,
 	})
 	assert.equal(fx.calls.remove, 1)
 	assert.equal(fx.calls.interrupt, 0)

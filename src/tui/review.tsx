@@ -1,5 +1,5 @@
 import { createSignal, onCleanup } from "solid-js"
-import { failureMessage } from "../shared/failure.ts"
+import { EMPTY_REVIEW_PROMPT, sendFailure } from "../shared/messages.ts"
 
 export function Review(props: {
 	text: string
@@ -19,7 +19,7 @@ export function Review(props: {
 		if (sending()) return
 		const value = editor?.plainText ?? props.text
 		if (!value.trim()) {
-			setError("Prompt is empty; add text or press Esc to discard.")
+			setError(EMPTY_REVIEW_PROMPT)
 			return
 		}
 		setSending(true)
@@ -29,7 +29,7 @@ export function Review(props: {
 			// A dialog reopened after a host close during the send owns the failure; this instance is already unmounted.
 			if (!live) return
 			// The dialog stays mounted with the edited buffer; only the failure is shown.
-			setError(failureMessage(cause))
+			setError(sendFailure(cause, false))
 			setSending(false)
 			editor?.focus()
 		}

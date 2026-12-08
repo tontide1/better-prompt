@@ -115,15 +115,21 @@ function hasHiddenSegment(fromRoot: string): boolean {
 export function assertAllowedPath(rawPath: string, root: string, visible = false): void {
 	const trimmed = rawPath.trim()
 	if (trimmed !== rawPath) {
-		throw new Error(`Helper tool path must not have leading or trailing whitespace: ${JSON.stringify(rawPath)}`)
+		throw new Error(
+			`Helper tool path must not have leading or trailing whitespace; retry with the path exactly as it appears: ${JSON.stringify(rawPath)}`,
+		)
 	}
 	if (trimmed.startsWith("~") || trimmed.startsWith("$")) {
-		throw new Error(`Helper tool path cannot use shell-expanded prefix: ${rawPath}`)
+		throw new Error(
+			`Helper tool path cannot use shell-expanded prefix; retry with a path inside the project root: ${rawPath}`,
+		)
 	}
 	const assertVisible = (candidate: string): void => {
 		if (!visible || isOutsideRoot(candidate, root)) return
 		if (hasHiddenSegment(relative(root, candidate))) {
-			throw new Error(`Helper grep path must not be hidden or resolve to a hidden path: ${rawPath}`)
+			throw new Error(
+				`Helper grep path must not be hidden or resolve to a hidden path; retry with a visible path inside the project root: ${rawPath}`,
+			)
 		}
 	}
 	const resolved = resolve(root, rawPath)
@@ -135,32 +141,40 @@ export function assertAllowedPath(rawPath: string, root: string, visible = false
 		if (code === "ENOENT" || code === "ENOTDIR") {
 			const ancestor = nearestExistingRealpath(resolved)
 			if (isOutsideRoot(resolved, root) || isOutsideRoot(ancestor, root)) {
-				throw new Error(`Helper tool path is outside project root: ${rawPath}`)
+				throw new Error(`Helper tool path is outside project root; retry with a path inside the project root: ${rawPath}`)
 			}
 			assertVisible(resolved)
 			assertVisible(ancestor)
 			if (isBlockedEnvFile(resolved)) {
-				throw new Error(`Helper tool cannot access secret env file: ${rawPath}`)
+				throw new Error(`Helper tool cannot access secret env file; choose a file that is not a secret env file: ${rawPath}`)
 			}
 			if (isBlockedSecretFile(resolved, root)) {
-				throw new Error(`Helper tool cannot access secret credential file: ${rawPath}`)
+				throw new Error(
+					`Helper tool cannot access secret credential file; choose a file that is not a credential file: ${rawPath}`,
+				)
 			}
 			return
 		}
-		throw new Error(`Helper tool path could not be verified: ${rawPath}`)
+		throw new Error(
+			`Helper tool path could not be verified; retry with an existing path inside the project root: ${rawPath}`,
+		)
 	}
 	if (isOutsideRoot(real, root)) {
-		throw new Error(`Helper tool path resolves outside project root: ${rawPath}`)
+		throw new Error(
+			`Helper tool path resolves outside project root; retry with a path inside the project root: ${rawPath}`,
+		)
 	}
 	assertVisible(resolved)
 	assertVisible(real)
 	// A `.env` symlink to an in-repo non-env file must be refused by its lexical name, while a visible alias to a
 	// hidden target is refused by its realpath.
 	if (isBlockedEnvFile(resolved) || isBlockedEnvFile(real)) {
-		throw new Error(`Helper tool cannot access secret env file: ${rawPath}`)
+		throw new Error(`Helper tool cannot access secret env file; choose a file that is not a secret env file: ${rawPath}`)
 	}
 	if (isBlockedSecretFile(resolved, root) || isBlockedSecretFile(real, root)) {
-		throw new Error(`Helper tool cannot access secret credential file: ${rawPath}`)
+		throw new Error(
+			`Helper tool cannot access secret credential file; choose a file that is not a credential file: ${rawPath}`,
+		)
 	}
 }
 
@@ -173,7 +187,9 @@ export function assertAllowedGlobPattern(pattern: string, base: string, root: st
 		trimmed.startsWith("$") ||
 		DOTDOT_SEGMENT.test(trimmed)
 	) {
-		throw new Error(`Helper glob pattern must stay within the project root: ${pattern}`)
+		throw new Error(
+			`Helper glob pattern must stay within the project root; retry with a relative pattern inside the project root: ${pattern}`,
+		)
 	}
 	const wildcard = trimmed.search(/[*?[{!]/)
 	const literal = (wildcard === -1 ? trimmed : trimmed.slice(0, wildcard)).replace(/[/\\]+$/, "")

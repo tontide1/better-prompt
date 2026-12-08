@@ -1,10 +1,18 @@
-import type { Context } from "@opencode/plugin/gui"
+import type { ToastHandle, ToastOptions } from "@opencode/plugin/gui"
 import type { Flow } from "../client/flow.ts"
-import { resolveDraftTab } from "./draft.ts"
+import { COPY_FAILED, DRAFT_TAB_CLOSED, draftStillDraft } from "../shared/messages.ts"
+import { resolveDraftTab, type DraftTab } from "./draft.ts"
+
+// Structural slices keep the GUI host out of the tests and make the Retry/Copy behavior easy to exercise.
+export interface DraftPromptToastContext {
+	readonly toast: { show(options: ToastOptions): ToastHandle }
+	readonly system: { copy(text: string): Promise<void> }
+	readonly tabs: { list(): readonly DraftTab[] }
+}
 
 export interface DraftPromptToastOptions {
-	readonly ctx: Pick<Context, "toast" | "system" | "tabs">
-	readonly flow: Flow
+	readonly ctx: DraftPromptToastContext
+	readonly flow: Pick<Flow, "start">
 }
 
 // A Desktop draft has no server session until its first message is sent, and a slash command does not create one. The
@@ -14,16 +22,14 @@ export function createDraftPromptToast({ ctx, flow }: DraftPromptToastOptions) {
 	const copyPrompt = (prompt: string) => {
 		void ctx.system.copy(prompt).then(
 			() => ctx.toast.show({ title: "Prompt copied.", variant: "success" }),
-			() => ctx.toast.show({ title: "Could not copy the prompt.", variant: "error" }),
+			() => ctx.toast.show({ title: "better-prompt", description: COPY_FAILED, variant: "error" }),
 		)
 	}
 
 	const show = (prompt: string, tabKey: string, retried = false): void => {
 		ctx.toast.show({
 			title: "better-prompt",
-			description: retried
-				? "This session is still a draft. Send a message to create it, then retry."
-				: "This new session is a draft. Send a message to create it, then retry, or copy the prompt.",
+			description: draftStillDraft(retried),
 			variant: "error",
 			persistent: true,
 			actions: [
@@ -44,8 +50,7 @@ export function createDraftPromptToast({ ctx, flow }: DraftPromptToastOptions) {
 						setTimeout(() => {
 							ctx.toast.show({
 								title: "better-prompt",
-								description:
-									"That draft tab was closed. Open a session and run /better-prompt again, or copy the prompt.",
+								description: DRAFT_TAB_CLOSED,
 								variant: "error",
 								persistent: true,
 								actions: [{ label: "Copy prompt", run: () => copyPrompt(prompt) }],

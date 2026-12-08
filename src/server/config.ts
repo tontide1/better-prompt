@@ -39,7 +39,9 @@ export function loadHelperConfig(file = helperConfigPath()): HelperConfig {
 		source = readFileSync(file, "utf8")
 	} catch (error) {
 		if (errnoCode(error) === "ENOENT") return DEFAULT_HELPER_CONFIG
-		throw new Error(`Could not read ${file}: ${failureMessage(error)}`)
+		throw new Error(
+			`the config file ${file} could not be read and was not changed; check its permissions or remove it: ${failureMessage(error)}`,
+		)
 	}
 	return parseHelperConfig(source, file)
 }
@@ -49,17 +51,23 @@ export function parseHelperConfig(source: string, file = CONFIG_FILENAME): Helpe
 	try {
 		value = JSON.parse(source)
 	} catch (error) {
-		throw new Error(`${file}: not valid JSON: ${failureMessage(error)}`)
+		throw new Error(
+			`the config file ${file} is not valid JSON and was not changed; fix the JSON: ${failureMessage(error)}`,
+		)
 	}
 	const fail = (detail: string): never => {
-		throw new Error(`${file}: ${detail}`)
+		throw new Error(`the config file ${file} ${detail}`)
 	}
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		fail("expected a JSON object")
+		fail("is not a JSON object and was not changed; replace it with an object or remove it")
 	}
 	const record = value as Record<string, unknown>
 	for (const key of Object.keys(record)) {
-		if (!CONFIG_KEYS.has(key)) fail(`unknown key "${key}"; expected "model", "variant" or "timeout"`)
+		if (!CONFIG_KEYS.has(key)) {
+			fail(
+				`has unknown key ${JSON.stringify(key)} and was not changed; valid keys are "model", "variant" and "timeout"`,
+			)
+		}
 	}
 
 	const model = record.model === undefined ? undefined : parseModel(record.model, fail)
@@ -75,22 +83,26 @@ export function parseHelperConfig(source: string, file = CONFIG_FILENAME): Helpe
 
 // Split at the first slash: provider IDs never contain one, while model IDs can (`openrouter/anthropic/x`).
 function parseModel(value: unknown, fail: (detail: string) => never): HelperModel {
-	if (typeof value !== "string") fail(`"model" must be a "providerID/modelID" string`)
+	if (typeof value !== "string") {
+		fail('has an invalid "model" and was not changed; set it to a "providerID/modelID" string')
+	}
 	const text = value.trim()
 	const slash = text.indexOf("/")
 	if (slash <= 0 || slash === text.length - 1) {
-		fail(`"model" must be "providerID/modelID", got "${text}"`)
+		fail(`has an invalid "model" value ${JSON.stringify(text)} and was not changed; set it to "providerID/modelID"`)
 	}
 	const providerID = text.slice(0, slash).trim()
 	const id = text.slice(slash + 1).trim()
 	if (!providerID || !id || id.startsWith("/")) {
-		fail(`"model" must be "providerID/modelID", got "${text}"`)
+		fail(`has an invalid "model" value ${JSON.stringify(text)} and was not changed; set it to "providerID/modelID"`)
 	}
 	return { providerID, id }
 }
 
 function parseVariant(value: unknown, fail: (detail: string) => never): string {
-	if (typeof value !== "string" || !value.trim()) fail(`"variant" must be a non-empty string`)
+	if (typeof value !== "string" || !value.trim()) {
+		fail('has an invalid "variant" and was not changed; set it to a non-empty string')
+	}
 	return value.trim()
 }
 
@@ -101,7 +113,9 @@ function parseTimeout(value: unknown, fail: (detail: string) => never): number {
 		value < MIN_TIMEOUT_MINUTES ||
 		value > MAX_TIMEOUT_MINUTES
 	) {
-		fail(`"timeout" must be an integer from ${MIN_TIMEOUT_MINUTES} to ${MAX_TIMEOUT_MINUTES} minutes`)
+		fail(
+			`has an invalid "timeout" and was not changed; set it to an integer from ${MIN_TIMEOUT_MINUTES} to ${MAX_TIMEOUT_MINUTES} minutes`,
+		)
 	}
 	return value
 }

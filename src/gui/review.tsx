@@ -1,6 +1,6 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js"
 import type { DialogHandle, Ui } from "@opencode/plugin/gui"
-import { failureMessage } from "../shared/failure.ts"
+import { EMPTY_REVIEW_PROMPT, sendFailure } from "../shared/messages.ts"
 
 export function ReviewDialog(props: {
 	ui: Ui
@@ -56,7 +56,7 @@ export function ReviewDialog(props: {
 		if (closed || sending()) return
 		const text = value().trim()
 		if (!text) {
-			setError("Prompt is empty; add text or discard.")
+			setError(EMPTY_REVIEW_PROMPT)
 			return
 		}
 		setError("")
@@ -69,7 +69,7 @@ export function ReviewDialog(props: {
 			props.dialog.close()
 			props.onSent()
 		} catch (cause) {
-			const message = failureMessage(cause)
+			const message = sendFailure(cause, true)
 			setError(message)
 			setSending(false)
 			props.onSendingChange?.(false)

@@ -3,6 +3,19 @@ import { resolve } from "node:path"
 import type { Context } from "@opencode/plugin/promise/plugin"
 import { failureMessage } from "../shared/failure.ts"
 import { oneLine } from "../shared/format.ts"
+import {
+	BUSY,
+	CANCELLED,
+	EMPTY_REPLY,
+	NO_TASK,
+	cleanupWarning,
+	configFailure,
+	isUserFacingMessage,
+	parseFailure,
+	timeoutFailure,
+	truncatedReply,
+	unexpectedFailure,
+} from "../shared/messages.ts"
 import type { CancelResult, RunResult } from "../shared/rpc.ts"
 import {
 	DEFAULT_HELPER_CONFIG,
@@ -20,17 +33,13 @@ const helperText = readFileSync(new URL("./helper.md", import.meta.url), "utf8")
 
 class Cancelled extends Error {
 	constructor() {
-		super("/better-prompt was cancelled; nothing was sent.")
+		super(CANCELLED)
 	}
 }
 
 class Timeout extends Error {
 	constructor(minutes?: number) {
-		super(
-			minutes === undefined
-				? "The helper timed out."
-				: `The helper timed out after ${minutes} minute${minutes === 1 ? "" : "s"}.`,
-		)
+		super(timeoutFailure(minutes))
 	}
 }
 
@@ -71,16 +80,16 @@ export function createRunner(
 
 	async function run(sessionID: string, prompt: string, callSignal: AbortSignal): Promise<RunResult> {
 		if (disposed) {
-			return { ok: false, reason: "cancelled", message: new Cancelled().message }
+			return { ok: false, reason: "cancelled", message: CANCELLED }
 		}
 		if (runs.has(sessionID)) {
-			return { ok: false, reason: "busy", message: "/better-prompt is already running; /better-prompt-cancel stops it." }
+			return { ok: false, reason: "busy", message: BUSY }
 		}
 		let config: HelperConfig
 		try {
 			config = loadConfig()
 		} catch (error) {
-			return { ok: false, reason: "failed", message: failureMessage(error) }
+			return { ok: false, reason: "failed", message: configFailure(error) }
 		}
 		const controller = new AbortController()
 		let settle: () => void = () => {}
@@ -106,7 +115,12 @@ export function createRunner(
 			}
 		} catch (error) {
 			if (error instanceof Cancelled) return { ok: false, reason: "cancelled", message: error.message }
-			return { ok: false, reason: "failed", message: failureMessage(error) }
+			const message = failureMessage(error)
+			return {
+				ok: false,
+				reason: "failed",
+				message: isUserFacingMessage(message) ? message : unexpectedFailure(error),
+			}
 		} finally {
 			clearTimeout(timer)
 			runs.delete(sessionID)
@@ -182,7 +196,7 @@ async function deepen(
 	const transcript = buildTranscript(toTranscript(parentContext))
 	checkAborted(signal)
 	if (!prompt.trim() && !transcript) {
-		throw new Error("/better-prompt has no task to deepen yet; give it a prompt: /better-prompt <prompt>")
+		throw new Error(NO_TASK)
 	}
 
 	const model = helperModel(parent.model, run.config)
@@ -217,41 +231,35 @@ async function deepen(
 		checkAborted(signal)
 		const reply = assistantReply(await ctx.session.context({ sessionID: helperSessionID }, { signal }))
 		checkAborted(signal)
-		if (!reply.text.trim()) throw new Error("The helper finished without replying.")
+		if (!reply.text.trim()) throw new Error(EMPTY_REPLY)
 		let improved: string
 		try {
 			improved = parseMarkedPrompt(reply.text, nonce)
 		} catch (error) {
-			if (error instanceof ParseError && reply.finish === "length") {
-				throw new ParseError(
-					"The helper's reply was cut off at the model's output token limit before the prompt block was complete.",
-				)
-			}
-			throw error
+			if (!(error instanceof ParseError) || !helperSessionID) throw error
+			if (reply.finish === "length") throw new ParseError(truncatedReply(helperSessionID))
+			throw new ParseError(parseFailure(error.message, helperSessionID))
 		}
 		const completedID = helperSessionID
 		helperSessionID = undefined
-		let cleanupWarning: string | undefined
+		let cleanupWarningMessage: string | undefined
 		try {
 			await ctx.session.remove({ sessionID: completedID })
 			helpers.delete(completedID)
 		} catch (removeError) {
-			cleanupWarning = `Could not remove helper session ${completedID}: ${failureMessage(removeError)}`
+			cleanupWarningMessage = cleanupWarning(completedID, removeError)
 		}
 		checkAborted(signal)
 		return {
 			improved,
 			helperSessionID: completedID,
-			...(cleanupWarning ? { cleanupWarning } : {}),
+			...(cleanupWarningMessage ? { cleanupWarning: cleanupWarningMessage } : {}),
 		}
 	} catch (error) {
 		// A request aborted mid-flight rejects with a transport error; report the cancel that caused it.
 		if (signal.aborted) error = abortReason(signal)
-		if (helperSessionID) {
-			if (error instanceof ParseError) {
-				// Keep the helper's work so the reply can be read instead of lost; keep its guard entry too.
-				throw new Error(`${error.message} The helper's whole reply is in session ${helperSessionID}.`)
-			}
+		// A parse failure is already the complete user-facing message and keeps the helper session and its guard.
+		if (helperSessionID && !(error instanceof ParseError)) {
 			// Any other failure leaves the helper possibly still executing; interrupt before removing it.
 			await ctx.session.interrupt({ sessionID: helperSessionID, resume: false }).catch(() => {})
 			try {

@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import type { Context } from "@opencode/plugin/promise/plugin"
 import { BetterPromptRpc } from "../shared/rpc.ts"
+import { BUSY } from "../shared/messages.ts"
 import { loadHelperConfig, type HelperConfig } from "./config.ts"
 import { guardHelperToolCall, HELPER_TOOLS, isInstructionPart } from "./guard.ts"
 import { createRunStore } from "./run-store.ts"
@@ -52,7 +53,7 @@ export async function setupPlugin(
 			if (runner.busy(input.sessionID)) {
 				return {
 					started: false as const,
-					message: "/better-prompt is already running; /better-prompt-cancel stops it.",
+					message: BUSY,
 				}
 			}
 			const { sessionID } = input

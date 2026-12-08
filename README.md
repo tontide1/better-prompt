@@ -32,11 +32,12 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; r
   `read`/`glob`/`grep`/`list` targets that resolve outside the project root (including project-local symlinks to
   external files or directories), paths whose name starts with `.env` (or whose realpath does, except `.env.example`),
   `~`/`$`-prefixed paths, and absolute, `~`/`$`-prefixed, or `..`-escaping glob patterns, while leaving the parent
-  session unaffected. On a run failure the plugin interrupts a helper that may still be working before removing it; a
-  `ParseError` keeps the helper session and its guard so the reply can be read. Retained helper sessions (for example
-  after a failed removal) stay guarded in memory while the plugin remains loaded; a plugin restart drops that guard, so
-  a retained session keeps only its read-only permissions and loses the hook checks (path containment, grep dotfile
-  exclusion, prompt and tool filtering). Residual caveats: `realpath` cannot detect hardlinks
+  session unaffected. A denial tells the helper how to retry with a path inside the project root; the path checks
+  themselves are unchanged. On a run failure the plugin interrupts a helper that may still be working before removing
+  it; a `ParseError` keeps the helper session and its guard so the reply can be read. Retained helper sessions (for
+  example after a failed removal) stay guarded in memory while the plugin remains loaded; a plugin restart drops that
+  guard, so a retained session keeps only its read-only permissions and loses the hook checks (path containment, grep
+  dotfile exclusion, prompt and tool filtering). Residual caveats: `realpath` cannot detect hardlinks
   pointing to external inodes, a concurrent writer with project write access can race between the `realpath` check and
   tool open (TOCTOU), and directory listings or globs inside the project can still reveal entry names. Grep hides
   dotfiles, not secrets committed to visible files, which `read` can open anyway.
@@ -55,7 +56,8 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; r
   (pill and elapsed time included) and shows the review when it is ready. On startup both frontends ask `active` for
   server-known runs and results, and a pushed `finished` event wakes the fallback wait immediately. A finished result
   waits until it is sent, discarded or cancelled.
-- `/better-prompt` with no arguments reports an error and asks for a prompt; pass it after the command.
+- `/better-prompt` with no arguments, or with no open session, reports what did not start and how to retry: give it a
+  prompt with `/better-prompt <prompt>`, or open a session first.
 - `/better-prompt-cancel` stops the helper in the current session, or dismisses a finished result that is still waiting
   for its review.
 
@@ -78,8 +80,9 @@ The Desktop flow uses the same slash commands and review rules. The GUI plugin A
 rebuild with `npm run build:watch` while editing it.
 
 A brand-new Desktop tab is a draft: the server session exists only after the first message is sent. `/better-prompt`
-cannot start from a draft, so it keeps the prompt in a toast with `Retry` and `Copy prompt`. Send a message to create
-the session, then retry; the flow runs normally from then on.
+cannot start from a draft, so it keeps the prompt in a toast with `Retry` and `Copy prompt`. The toast says the tab is
+a draft and that the run was not started; send a message to create the session, then retry, or copy the prompt. A
+closed draft tab keeps `Copy prompt` and asks you to open a session and run `/better-prompt` again.
 
 In the TUI, `/better-prompt` on the home screen creates a session in the current directory and opens it, then runs the
 flow there. Inside a session it uses the routed session.
@@ -116,7 +119,8 @@ OpenCode does: `$OPENCODE_CONFIG_DIR` when set, otherwise `$XDG_CONFIG_HOME/open
 - `timeout` is the helper timeout in minutes: an integer from 1 to 1440. Defaults to 20.
 - Every key is optional; without the file the helper inherits the session model and times out after 20 minutes.
 - The file is read on each run, so edits apply without restarting OpenCode. Invalid JSON, an unknown key or an invalid
-  value fails the run with a message naming the file; fix or remove it to continue.
+  value fails the run with a message naming the file, says the file was not changed and tells you to fix or remove it;
+  the unknown-key message lists the valid keys (`model`, `variant` and `timeout`).
 
 ## Limitations
 
@@ -130,7 +134,9 @@ OpenCode does: `$OPENCODE_CONFIG_DIR` when set, otherwise `$XDG_CONFIG_HOME/open
 
 - The helper runs as a top-level session, not a child, so OpenCode does not post a subagent report into your session.
   It is removed on success; on a reply without the `<improved-prompt>` block it is kept so you can read the reply, and
-  the error names the session ID. An empty reply is removed instead, since there is nothing to read.
+  the error names the session ID. That error says the run stopped, the helper session was kept and that you can run
+  `/better-prompt` again when you are done. An empty reply is removed instead, since there is nothing to read, and its
+  error says the helper was removed and to retry or switch the helper model.
 - The conversation and the request are fenced with a per-run nonce tag, and the helper is told to treat fenced content
   as data, so neither can pose as the surrounding instructions.
 - If the first call lands while the server is still registering the plugin for a new directory, it retries briefly

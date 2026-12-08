@@ -1,4 +1,14 @@
-import { failureMessage } from "../shared/failure.ts"
+import {
+	BUSY,
+	CANCELLED,
+	LOST_CONNECTION,
+	MISSING_PROMPT,
+	NO_SESSION,
+	NOTHING_TO_CANCEL,
+	RESULT_GONE,
+	cancelFailure,
+	unexpectedFailure,
+} from "../shared/messages.ts"
 import type { AckResult, CancelResult, PollResult, RunResult, StartResult } from "../shared/rpc.ts"
 import { isKeyForSession, keyOfSession } from "./session-key.ts"
 
@@ -80,9 +90,6 @@ const POLL_INTERVALS_MS = [1000, 3000, 6000, 12000, 15000]
 // A transient transport failure must not kill a run whose helper is still alive on the server. Back off, but keep
 // asking until a poll succeeds or the surface goes away.
 const POLL_RETRY_MS = [500, 1000, 2000, 4000, 15000]
-const RESULT_GONE = "The helper result is no longer available; run /better-prompt again."
-const LOST_CONNECTION = "Lost connection; still trying."
-const MISSING_PROMPT = "Give /better-prompt a prompt: /better-prompt <prompt>"
 
 interface FoundResult {
 	readonly runID: string
@@ -231,7 +238,7 @@ export function createFlow(deps: FlowDeps): Flow {
 		deps.finished(session)
 		const result = found.result
 		if (!result.ok) {
-			if (result.reason !== "cancelled") deps.toast("error", `better-prompt failed: ${result.message}`)
+			if (result.reason !== "cancelled") deps.toast("error", result.message)
 			await ack(session, found.runID)
 			return
 		}
@@ -259,12 +266,12 @@ export function createFlow(deps: FlowDeps): Flow {
 		if (life.signal.aborted) return
 		const session = explicit ?? deps.currentSession()
 		if (!session) {
-			deps.toast("error", prompt.trim() ? "/better-prompt needs an open session." : MISSING_PROMPT)
+			deps.toast("error", prompt.trim() ? NO_SESSION : MISSING_PROMPT)
 			return
 		}
 		const key = keyOfSession(session)
 		if (controllers.has(key)) {
-			deps.toast("warning", "/better-prompt is already running; /better-prompt-cancel stops it.")
+			deps.toast("warning", BUSY)
 			return
 		}
 		const trimmed = prompt.trim()
@@ -296,7 +303,7 @@ export function createFlow(deps: FlowDeps): Flow {
 			await settle(session, found, controller)
 		} catch (error) {
 			if (controller.signal.aborted || life.signal.aborted) return
-			deps.toast("error", `better-prompt failed: ${failureMessage(error)}`)
+			deps.toast("error", unexpectedFailure(error))
 		} finally {
 			if (controllers.get(key) === controller) controllers.delete(key)
 			dropWakeEpoch(session.id)
@@ -341,7 +348,7 @@ export function createFlow(deps: FlowDeps): Flow {
 			// run is adopted, a real failure is worth the same error a fresh run would show, but a cancel is not a
 			// failure: its controller is already aborted.
 			if (announced && !controller?.signal.aborted && !life.signal.aborted) {
-				deps.toast("error", `better-prompt failed: ${failureMessage(error)}`)
+				deps.toast("error", unexpectedFailure(error))
 			}
 		} finally {
 			adopting.delete(key)
@@ -362,15 +369,10 @@ export function createFlow(deps: FlowDeps): Flow {
 		try {
 			const result = await deps.cancel(targetOf(targetSession), { signal: life.signal })
 			if (life.signal.aborted) return
-			deps.toast("info", result.cancelled || live ? "/better-prompt cancelled." : "No /better-prompt is running.")
+			deps.toast("info", result.cancelled || live ? CANCELLED : NOTHING_TO_CANCEL)
 		} catch (error) {
 			if (life.signal.aborted) return
-			deps.toast(
-				"error",
-				live
-					? `better-prompt stopped locally; server cancel failed: ${failureMessage(error)}`
-					: `better-prompt cancel failed: ${failureMessage(error)}`,
-			)
+			deps.toast("error", cancelFailure(live, error))
 		}
 	}
 

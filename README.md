@@ -3,15 +3,20 @@
 `/better-prompt` deepens a prompt with Felix Rieseberg's "Depth" prompt, grounded in your real code, files, docs and
 logs, then sends the rewrite only after you review it.
 
-![better-prompt demo](demo.gif)
+![better-prompt demo](https://raw.githubusercontent.com/tontide1/better-prompt/main/demo.gif)
 
 ## Install
 
+If you previously installed from Git, remove the clone from `~/.config/opencode/plugins/better-prompt` (move it outside
+the plugins directory to keep local changes). Remove any explicit entry pointing to that clone from `opencode.json(c)`
+so OpenCode doesn't try to load both copies.
+
 ```sh
-git clone https://github.com/tontide1/better-prompt.git ~/.config/opencode/plugins/better-prompt
+opencode plugin add @tontide1/better-prompt@latest
 ```
 
-OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; restart it afterwards. Desktop also needs the GUI bundle built once (see [Desktop](#desktop)).
+This adds one entry to the global OpenCode config for the server, TUI, and Desktop. The npm package includes the
+prebuilt Desktop bundle in `dist/`; no separate build is needed.
 
 ## Use
 
@@ -65,21 +70,8 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` on its own; r
 
 ### Desktop
 
-The package ships a `./gui-experimental` part for OpenCode Desktop. It must be built once after installing or changing
-the GUI:
-
-```sh
-npm install
-npm run build
-```
-
-Desktop loads plugins from its global config service; a directory under `~/.config/opencode/plugins/` is discovered
-like the TUI part. If the plugin does not appear under **Settings > Extensions > Plugins**, add
-`"./plugins/better-prompt"` to the `plugins` array in `~/.config/opencode/opencode.jsonc`, then restart OpenCode
-Desktop.
-
-The Desktop flow uses the same slash commands and review rules. The GUI plugin API is experimental in OpenCode;
-rebuild with `npm run build:watch` while editing it.
+The Desktop flow uses the same slash commands and review rules. OpenCode loads the experimental GUI part from the
+same global plugin entry as the server and TUI. Check **Settings > Extensions > Plugins** in Desktop to see it.
 
 A brand-new Desktop tab is a draft: the server session exists only after the first message is sent. `/better-prompt`
 cannot start from a draft, so it keeps the prompt in a toast with `Retry` and `Copy prompt`. The toast says the tab is

@@ -2,9 +2,9 @@
 
 ## Supported versions
 
-Only `main` and the latest release are patched. The supported OpenCode line is the one pinned in
-`devDependencies` (`@opencode/client` and `@opencode/plugin` `2.4.5`); other versions may load the
-plugin but are not covered.
+Only `main` and the latest release are patched. The supported OpenCode line is pinned to
+`2.4.5` in `package.json` (`@opencode/plugin` and `@opencode/client`); other versions may load
+the plugin but are not covered.
 
 ## Reporting
 

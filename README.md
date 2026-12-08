@@ -3,6 +3,8 @@
 `/better-prompt` deepens a prompt with Felix Rieseberg's "Depth" prompt, grounded in your real code, files, docs and
 logs, then sends the rewrite only after you review it.
 
+![better-prompt demo](demo.gif)
+
 ## Install
 
 ```sh

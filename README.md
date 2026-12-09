@@ -7,16 +7,48 @@ logs, then sends the rewrite only after you review it.
 
 ## Install
 
-If you previously installed from Git, remove the clone from `~/.config/opencode/plugins/better-prompt` (move it outside
-the plugins directory to keep local changes). Remove any explicit entry pointing to that clone from `opencode.json(c)`
-so OpenCode doesn't try to load both copies.
+Requirements: Node `>=22.18.0` and OpenCode `2.4.5`.
 
 ```sh
+git clone https://github.com/tontide1/better-prompt.git ~/.config/opencode/plugins/better-prompt
+cd ~/.config/opencode/plugins/better-prompt
+npm ci
+npm run build   # builds dist/gui-experimental.cjs for Desktop
+```
+
+OpenCode discovers package directories under `~/.config/opencode/plugins/` at startup. Start or restart OpenCode once
+the build finishes. If Desktop does not list the plugin under **Settings > Extensions > Plugins**, add the entry below
+to `~/.config/opencode/opencode.jsonc` and reload:
+
+```jsonc
+{
+	"plugins": ["./plugins/better-prompt"]
+}
+```
+
+The path resolves from the config file, so `./plugins/better-prompt` points at
+`~/.config/opencode/plugins/better-prompt`.
+
+To update the clone:
+
+```sh
+git -C ~/.config/opencode/plugins/better-prompt pull
+cd ~/.config/opencode/plugins/better-prompt
+npm ci
+npm run build
+```
+
+### npm (TODO)
+
+The npm package is not published yet, so this command fails with a 404 until it is:
+
+```sh
+# TODO: not published yet.
 opencode plugin add @tontide1/better-prompt@latest
 ```
 
-This adds one entry to the global OpenCode config for the server, TUI, and Desktop. The npm package includes the
-prebuilt Desktop bundle in `dist/`; no separate build is needed.
+Once published, the npm entry replaces the clone: it adds one global plugin entry for the server, TUI, and Desktop,
+and ships the prebuilt Desktop bundle in `dist/`, so `npm ci` and `npm run build` are not needed.
 
 ## Use
 
@@ -70,8 +102,9 @@ prebuilt Desktop bundle in `dist/`; no separate build is needed.
 
 ### Desktop
 
-The Desktop flow uses the same slash commands and review rules. OpenCode loads the experimental GUI part from the
-same global plugin entry as the server and TUI. Check **Settings > Extensions > Plugins** in Desktop to see it.
+The Desktop flow uses the same slash commands and review rules. A clone install must run `npm run build` before
+Desktop can load the experimental GUI part; see [Install](#install) for the config entry if **Settings > Extensions >
+Plugins** does not list it.
 
 A brand-new Desktop tab is a draft: the server session exists only after the first message is sent. `/better-prompt`
 cannot start from a draft, so it keeps the prompt in a toast with `Retry` and `Copy prompt`. The toast says the tab is

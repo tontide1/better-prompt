@@ -23,7 +23,8 @@
 		"index.ts",
 		"tui.tsx",
 		"src",
-		"dist"
+		"dist",
+		"THIRD_PARTY_NOTICES.md"
 	],
 	"exports": {
 		".": "./index.ts",

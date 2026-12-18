@@ -3,11 +3,17 @@
 `/better-prompt` deepens a prompt with Felix Rieseberg's "Depth" prompt, grounded in your real code, files, docs and
 logs, then sends the rewrite only after you review it.
 
-![better-prompt demo](demo.gif)
+![better-prompt demo](https://raw.githubusercontent.com/tontide1/better-prompt/main/demo.gif)
 
 ## Install
 
 Requires Node `>=22.18.0` and OpenCode `2.4.5`.
+
+```sh
+opencode plugin add @tontide1/better-prompt@latest
+```
+
+### From source
 
 ```sh
 git clone https://github.com/tontide1/better-prompt.git ~/.config/opencode/plugins/better-prompt
@@ -31,11 +37,6 @@ Update the clone with:
 git -C ~/.config/opencode/plugins/better-prompt pull
 cd ~/.config/opencode/plugins/better-prompt && npm ci && npm run build
 ```
-
-### npm (TODO)
-
-The npm package is not published yet: `opencode plugin add @tontide1/better-prompt@latest` returns a 404. Use the clone
-install above until it ships.
 
 ## Usage
 
